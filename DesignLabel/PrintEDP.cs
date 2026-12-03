@@ -943,7 +943,27 @@ namespace WindowsFormsApp5
                     document.DefaultPageSettings.Landscape = false;
                     document.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
                     document.OriginAtMargins = false;
-                    document.BeginPrint += (s, args) => _printIndex = 0;
+                    var printStartedAt = DateTime.Now;
+                    document.BeginPrint += (s, args) =>
+                    {
+                        _printIndex = 0;
+                        printStartedAt = DateTime.Now;
+                    };
+                    document.EndPrint += (s, args) =>
+                    {
+                        if (args.PrintAction == PrintAction.PrintToPreview || args.Cancel ||
+                            _printPages.Count == 0 || _printIndex != _printPages.Count)
+                            return;
+
+                        try
+                        {
+                            SavePrintHistory(_printPages, printStartedAt);
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(this, "Không thể lưu Excel lịch sử in EDP: " + ex.Message);
+                        }
+                    };
                     document.PrintPage += PrintDocument_PrintPage;
                     using (var preview = new PrintPreviewDialog
                     {
@@ -959,6 +979,39 @@ namespace WindowsFormsApp5
             catch (Exception ex)
             {
                 MessageBox.Show("Không thể tải hoặc in EDP: " + ex.Message);
+            }
+        }
+
+        private static void SavePrintHistory(List<EdpPrintPage> pages, DateTime printStartedAt)
+        {
+            var directory = Path.Combine(Conditional.ConfigurationDirectory, "LichSuInEDP",
+                printStartedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(directory);
+
+            var time = printStartedAt.ToString("HH-mm-ss-fff", CultureInfo.InvariantCulture);
+            var temporaryPath = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp.xlsx");
+            try
+            {
+                SaveConditionResults(pages, temporaryPath);
+                for (var attempt = 0; ; attempt++)
+                {
+                    var fileName = attempt == 0 ? time : time + "_" + attempt.ToString(CultureInfo.InvariantCulture);
+                    var filePath = Path.Combine(directory, fileName + ".xlsx");
+                    try
+                    {
+                        File.Move(temporaryPath, filePath);
+                        break;
+                    }
+                    catch (IOException) when (File.Exists(filePath))
+                    {
+                        // Another job already used this timestamp.
+                    }
+                }
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
             }
         }
 

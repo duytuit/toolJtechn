@@ -79,7 +79,7 @@ namespace WindowsFormsApp5
 
         private void InitializePrintGroupSelector()
         {
-            groupBox2.Text = "Nhóm in (tích để in trước)";
+            groupBox2.Text = "Chọn nhóm cần in";
             _printGroupSelector.CheckOnClick = true;
             _printGroupSelector.Dock = DockStyle.Fill;
             _printGroupSelector.FormattingEnabled = true;
@@ -940,6 +940,15 @@ namespace WindowsFormsApp5
                 if (_printPages.Count == 0)
                     return;
 
+                var selectedPages = _printPages
+                    .Where(page => _prioritizedPrintGroups.Contains(GetPrintGroupName(page)))
+                    .ToList();
+                if (selectedPages.Count == 0)
+                {
+                    MessageBox.Show(this, "Vui lòng tích ít nhất một nhóm cần in.");
+                    return;
+                }
+
                 PrinterSettings printerSettings;
                 using (var dialog = new PrintDialog())
                 {
@@ -949,7 +958,7 @@ namespace WindowsFormsApp5
                     printerSettings = dialog.PrinterSettings;
                 }
 
-                var printedPages = _printPages.Select(page => new EdpPrintPage
+                var printedPages = selectedPages.Select(page => new EdpPrintPage
                 {
                     GroupName = page.GroupName,
                     IsGroupCover = page.IsGroupCover,

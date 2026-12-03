@@ -35,7 +35,7 @@ namespace WindowsFormsApp5
         private readonly ProgressBar _loadingProgress = new ProgressBar();
         private Form1.LayoutData _template;
         private bool? _splitIntoTwoGroups;
-        private int _printIndex;
+        private bool _isPrinting;
         private const int BarcodeImageCacheCapacity = 128;
 
         public PrintEDP()
@@ -43,6 +43,7 @@ namespace WindowsFormsApp5
             InitializeComponent();
             InitializeLoadingProgress();
             InitializePrintGroupSelector();
+            FormClosing += (s, e) => e.Cancel |= _isPrinting;
             FormClosed += (s, e) =>
             {
                 foreach (var image in _barcodeImages.Values)
@@ -936,49 +937,78 @@ namespace WindowsFormsApp5
                 else
                     RebuildPrintPages();
 
-                _printIndex = 0;
-                using (var document = new PrintDocument())
-                {
-                    document.DefaultPageSettings.PaperSize = new PaperSize("A4", 827, 1169);
-                    document.DefaultPageSettings.Landscape = false;
-                    document.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
-                    document.OriginAtMargins = false;
-                    var printStartedAt = DateTime.Now;
-                    document.BeginPrint += (s, args) =>
-                    {
-                        _printIndex = 0;
-                        printStartedAt = DateTime.Now;
-                    };
-                    document.EndPrint += (s, args) =>
-                    {
-                        if (args.PrintAction == PrintAction.PrintToPreview || args.Cancel ||
-                            _printPages.Count == 0 || _printIndex != _printPages.Count)
-                            return;
+                if (_printPages.Count == 0)
+                    return;
 
-                        try
-                        {
-                            SavePrintHistory(_printPages, printStartedAt);
-                        }
-                        catch (Exception ex)
-                        {
-                            MessageBox.Show(this, "Không thể lưu Excel lịch sử in EDP: " + ex.Message);
-                        }
-                    };
-                    document.PrintPage += PrintDocument_PrintPage;
-                    using (var preview = new PrintPreviewDialog
+                PrinterSettings printerSettings;
+                using (var dialog = new PrintDialog())
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                        return;
+
+                    printerSettings = dialog.PrinterSettings;
+                }
+
+                var printedPages = _printPages.Select(page => new EdpPrintPage
+                {
+                    GroupName = page.GroupName,
+                    IsGroupCover = page.IsGroupCover,
+                    Labels = page.Labels.Select(label => label.CopyForPrintHistory()).ToList()
+                }).ToList();
+
+                _isPrinting = true;
+                SetLoadingProgress(true, "?ang in v? l?u l?ch s? EDP...");
+                var printStartedAt = DateTime.Now;
+                var printed = await Task.Run(() => PrintPages(printedPages, printerSettings));
+                if (printed)
+                {
+                    try
                     {
-                        Document = document,
-                        Width = 1000,
-                        Height = 750
-                    })
+                        await Task.Run(() => SavePrintHistory(printedPages, printStartedAt));
+                    }
+                    catch (Exception ex)
                     {
-                        preview.ShowDialog(this);
+                        MessageBox.Show(this, "Kh?ng th? l?u Excel l?ch s? in EDP: " + ex.Message);
                     }
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Không thể tải hoặc in EDP: " + ex.Message);
+                MessageBox.Show(this, "Kh?ng th? t?i ho?c in EDP: " + ex.Message);
+            }
+            finally
+            {
+                if (_isPrinting)
+                {
+                    _isPrinting = false;
+                    SetLoadingProgress(false, string.Empty);
+                }
+            }
+        }
+
+        private bool PrintPages(List<EdpPrintPage> pages, PrinterSettings printerSettings)
+        {
+            using (var document = new PrintDocument())
+            {
+                document.PrinterSettings = printerSettings;
+                document.DocumentName = "EDP";
+                document.PrintController = new StandardPrintController();
+                document.DefaultPageSettings.PaperSize = new PaperSize("A4", 827, 1169);
+                document.DefaultPageSettings.Landscape = false;
+                document.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
+
+                var pageIndex = 0;
+                var canceled = false;
+                document.PrintPage += (s, args) =>
+                {
+                    args.Graphics.PageUnit = GraphicsUnit.Millimeter;
+                    DrawA4Page(args.Graphics, pages[pageIndex], useBarcodeCache: false);
+                    pageIndex++;
+                    args.HasMorePages = pageIndex < pages.Count;
+                };
+                document.EndPrint += (s, args) => canceled = args.Cancel;
+                document.Print();
+                return !canceled && pageIndex == pages.Count;
             }
         }
 
@@ -1013,14 +1043,6 @@ namespace WindowsFormsApp5
                 if (File.Exists(temporaryPath))
                     File.Delete(temporaryPath);
             }
-        }
-
-        private void PrintDocument_PrintPage(object sender, PrintPageEventArgs e)
-        {
-            e.Graphics.PageUnit = GraphicsUnit.Millimeter;
-            DrawA4Page(e.Graphics, _printIndex);
-            _printIndex++;
-            e.HasMorePages = _printIndex < _printPages.Count;
         }
 
         private void PreviewPanel_Paint(object sender, PaintEventArgs e)
@@ -1068,7 +1090,8 @@ namespace WindowsFormsApp5
                     e.Graphics.Transform = transform;
                 }
 
-                DrawA4Page(e.Graphics, pageIndex);
+                DrawA4Page(e.Graphics, pageIndex < _printPages.Count ? _printPages[pageIndex] : null,
+                    useBarcodeCache: true);
                 e.Graphics.Restore(state);
             }
         }
@@ -1097,17 +1120,15 @@ namespace WindowsFormsApp5
                 (int)Math.Ceiling(contentHeight));
         }
 
-        private void DrawA4Page(Graphics graphics, int pageIndex)
+        private void DrawA4Page(Graphics graphics, EdpPrintPage page, bool useBarcodeCache)
         {
             using (var pageBrush = new SolidBrush(Color.White))
             {
                 graphics.FillRectangle(pageBrush, 0, 0, 210, 297);
             }
 
-            if (pageIndex < 0 || pageIndex >= _printPages.Count)
+            if (page == null)
                 return;
-
-            var page = _printPages[pageIndex];
             if (page.IsGroupCover)
             {
                 DrawGroupCoverTitle(graphics, page.GroupName);
@@ -1129,7 +1150,7 @@ namespace WindowsFormsApp5
             {
                 var x = (pageWidthMm - labelWidthMm) / 2f;
                 var y = index * (labelHeightMm + gapMm);
-                DrawLabel(graphics, x, y, page.Labels[index]);
+                DrawLabel(graphics, x, y, page.Labels[index], useBarcodeCache);
             }
         }
 
@@ -1187,7 +1208,7 @@ namespace WindowsFormsApp5
             }
         }
 
-        private void DrawLabel(Graphics graphics, float x, float y, EdpLabel label)
+        private void DrawLabel(Graphics graphics, float x, float y, EdpLabel label, bool useBarcodeCache)
         {
             var state = graphics.Save();
             graphics.TranslateTransform(x, y);
@@ -1205,11 +1226,11 @@ namespace WindowsFormsApp5
             }
 
             foreach (var item in _template.Items)
-                DrawLayoutItem(graphics, item, label);
+                DrawLayoutItem(graphics, item, label, useBarcodeCache);
             graphics.Restore(state);
         }
 
-        private void DrawLayoutItem(Graphics graphics, Form1.LayoutItem item, EdpLabel label)
+        private void DrawLayoutItem(Graphics graphics, Form1.LayoutItem item, EdpLabel label, bool useBarcodeCache)
         {
             if (item == null)
                 return;
@@ -1273,8 +1294,16 @@ namespace WindowsFormsApp5
                 var format = string.Equals(item.Type, "QRCode", StringComparison.OrdinalIgnoreCase)
                     ? BarcodeFormat.QR_CODE
                     : BarcodeFormat.CODE_128;
-                var image = GetBarcodeImage(text, format, Math.Max(1, item.Width), Math.Max(1, item.Height));
-                graphics.DrawImage(image, x, y, width, height);
+                if (useBarcodeCache)
+                {
+                    var image = GetBarcodeImage(text, format, item.Width, item.Height);
+                    graphics.DrawImage(image, x, y, width, height);
+                }
+                else
+                {
+                    using (var image = CreateBarcodeImage(text, format, item.Width, item.Height))
+                        graphics.DrawImage(image, x, y, width, height);
+                }
                 return;
             }
 
@@ -1418,6 +1447,11 @@ namespace WindowsFormsApp5
             public EdpLabel(Dictionary<string, string> values)
             {
                 _values = values;
+            }
+
+            public EdpLabel CopyForPrintHistory()
+            {
+                return new EdpLabel(_values) { MatchedCondition = MatchedCondition };
             }
 
             public string Get(string key)

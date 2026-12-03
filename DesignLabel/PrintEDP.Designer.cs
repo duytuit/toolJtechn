@@ -132,7 +132,7 @@ namespace WindowsFormsApp5
             this.btnPrintLotNo.Name = "btnPrintLotNo";
             this.btnPrintLotNo.Size = new System.Drawing.Size(165, 23);
             this.btnPrintLotNo.TabIndex = 3;
-            this.btnPrintLotNo.Text = "Xem trước / in";
+            this.btnPrintLotNo.Text = "In EDP";
             this.btnPrintLotNo.UseVisualStyleBackColor = true;
             this.btnPrintLotNo.Click += new System.EventHandler(this.btnPrintLotNo_Click);
             // 

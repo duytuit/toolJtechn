@@ -3,8 +3,8 @@
     "windowsAuthentication": false,
     "anonymousAuthentication": true,
     "iisExpress": {
-      "applicationUrl": "http://localhost:17464",
-      "sslPort": 44391
+      "applicationUrl": "http://localhost:49762/",
+      "sslPort": 44382
     }
   },
   "$schema": "http://json.schemastore.org/launchsettings.json",

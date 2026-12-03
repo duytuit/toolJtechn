@@ -8,7 +8,6 @@ namespace AppVtec
         /// </summary>
         private System.ComponentModel.IContainer components = null;
         private System.Windows.Forms.TableLayoutPanel layout;
-        private System.Windows.Forms.Label databaseStatusLabel;
         private System.Windows.Forms.GroupBox screenModeGroup;
         private System.Windows.Forms.FlowLayoutPanel screenModeLayout;
         private System.Windows.Forms.RadioButton oneScreenRadioButton;
@@ -46,7 +45,6 @@ namespace AppVtec
         private void InitializeComponent()
         {
             this.layout = new System.Windows.Forms.TableLayoutPanel();
-            this.databaseStatusLabel = new System.Windows.Forms.Label();
             this.screenModeGroup = new System.Windows.Forms.GroupBox();
             this.screenModeLayout = new System.Windows.Forms.FlowLayoutPanel();
             this.oneScreenRadioButton = new System.Windows.Forms.RadioButton();
@@ -73,41 +71,28 @@ namespace AppVtec
             this.layout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             this.layout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.layout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
-            this.layout.Controls.Add(this.databaseStatusLabel, 0, 0);
-            this.layout.Controls.Add(this.screenModeGroup, 0, 1);
-            this.layout.Controls.Add(this.scanLabel, 0, 2);
-            this.layout.Controls.Add(this.scanTextBox, 1, 2);
-            this.layout.Controls.Add(this.openPdfButton, 2, 2);
-            this.layout.Controls.Add(this.pathLabel, 0, 3);
-            this.layout.Controls.Add(this.pdfPathTextBox, 1, 3);
-            this.layout.Controls.Add(this.basePathLabel, 0, 4);
-            this.layout.Controls.Add(this.basePathTextBox, 1, 4);
-            this.layout.Controls.Add(this.saveBasePathButton, 2, 4);
-            this.layout.Controls.Add(this.messageLabel, 0, 5);
+            this.layout.Controls.Add(this.screenModeGroup, 0, 0);
+            this.layout.Controls.Add(this.scanLabel, 0, 1);
+            this.layout.Controls.Add(this.scanTextBox, 1, 1);
+            this.layout.Controls.Add(this.openPdfButton, 2, 1);
+            this.layout.Controls.Add(this.pathLabel, 0, 2);
+            this.layout.Controls.Add(this.pdfPathTextBox, 1, 2);
+            this.layout.Controls.Add(this.basePathLabel, 0, 3);
+            this.layout.Controls.Add(this.basePathTextBox, 1, 3);
+            this.layout.Controls.Add(this.saveBasePathButton, 2, 3);
+            this.layout.Controls.Add(this.messageLabel, 0, 4);
             this.layout.Dock = System.Windows.Forms.DockStyle.Fill;
             this.layout.Location = new System.Drawing.Point(0, 0);
             this.layout.Name = "layout";
             this.layout.Padding = new System.Windows.Forms.Padding(12);
-            this.layout.RowCount = 6;
-            this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10F));
-            this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 25F));
+            this.layout.RowCount = 5;
+            this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 30F));
             this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 15F));
             this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 12F));
             this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 15F));
-            this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 23F));
+            this.layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 28F));
             this.layout.Size = new System.Drawing.Size(504, 320);
             this.layout.TabIndex = 0;
-            // 
-            // databaseStatusLabel
-            // 
-            this.databaseStatusLabel.AutoEllipsis = true;
-            this.layout.SetColumnSpan(this.databaseStatusLabel, 3);
-            this.databaseStatusLabel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.databaseStatusLabel.Location = new System.Drawing.Point(15, 12);
-            this.databaseStatusLabel.Name = "databaseStatusLabel";
-            this.databaseStatusLabel.Size = new System.Drawing.Size(474, 29);
-            this.databaseStatusLabel.TabIndex = 0;
-            this.databaseStatusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // screenModeGroup
             // 
@@ -174,7 +159,7 @@ namespace AppVtec
             this.scanLabel.Name = "scanLabel";
             this.scanLabel.Size = new System.Drawing.Size(51, 13);
             this.scanLabel.TabIndex = 2;
-            this.scanLabel.Text = "Mã scan:";
+            this.scanLabel.Text = "Mã sản phẩm:";
             // 
             // scanTextBox
             // 
@@ -255,7 +240,7 @@ namespace AppVtec
             this.messageLabel.Name = "messageLabel";
             this.messageLabel.Size = new System.Drawing.Size(474, 70);
             this.messageLabel.TabIndex = 10;
-            this.messageLabel.Text = "Quét mã rồi nhấn Enter để tra cứu và mở PDF.";
+            this.messageLabel.Text = "Nhập mã sản phẩm hoặc quét QR rồi nhấn Enter để mở PDF.";
             // 
             // Form1
             // 

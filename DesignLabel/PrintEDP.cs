@@ -7,6 +7,7 @@ using System.Data;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Drawing.Printing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -225,7 +226,8 @@ namespace WindowsFormsApp5
                     _defaultPrintPages.Clear();
                     RefreshPrintGroupSelector();
                     rtbLotNo.Lines = _requests
-                        .Select(request => request.Sequence + "    " + request.EdpSymbol + "    " + request.SoDay)
+                        .Select(request => request.Sequence + "    " + request.EdpSymbol + "    " +
+                            request.Quantity?.ToString(CultureInfo.InvariantCulture) + "    " + request.SoDay)
                         .ToArray();
                     groupBox1.Text = "Thống kê kết quả: " + _requests.Count + " mã";
                     UpdatePreviewScrollSize();
@@ -266,6 +268,7 @@ namespace WindowsFormsApp5
 
                 var sequenceColumn = FindColumn(headerColumns, "発注SEQ", "ORDERSEQ", "ORDERSEQUENCE", "SEQ", "LOT", "LOTNO", "ロット", "ロットNO", "製番");
                 var symbolColumn = FindColumn(headerColumns, "EDP記号", "記号EDP", "EDP", "記号", "MARK");
+                var quantityColumn = FindColumn(headerColumns, "soluong", "Số lượng", "発注数", "OrderQuantity");
                 var soDayColumn = FindColumn(headerColumns, "soday", "SENBAN", "線番");
                 var hasHeader = sequenceColumn.HasValue;
                 if (!hasHeader && firstRow.Cell(1).GetValue<string>().Any(char.IsLetter))
@@ -285,10 +288,24 @@ namespace WindowsFormsApp5
                     var symbol = symbolColumn.HasValue
                         ? row.Cell(symbolColumn.Value).GetFormattedString().Trim()
                         : string.Empty;
+                    decimal? quantity = null;
+                    if (quantityColumn.HasValue)
+                    {
+                        var cell = row.Cell(quantityColumn.Value);
+                        if (!string.IsNullOrWhiteSpace(cell.GetString()))
+                        {
+                            decimal value;
+                            if (!cell.TryGetValue(out value))
+                                throw new InvalidDataException("Số lượng không hợp lệ ở dòng " + row.RowNumber() + ".");
+                            quantity = value;
+                        }
+                    }
+
                     result.Add(new EdpRequest
                     {
                         Sequence = sequence,
                         EdpSymbol = string.IsNullOrWhiteSpace(symbol) ? "I3" : symbol,
+                        Quantity = quantity,
                         SoDay = soDayColumn.HasValue
                             ? row.Cell(soDayColumn.Value).GetFormattedString().Trim()
                             : string.Empty
@@ -302,7 +319,8 @@ namespace WindowsFormsApp5
                     .GroupBy(request => new
                     {
                         Sequence = request.Sequence.ToUpperInvariant(),
-                        SoDay = request.SoDay.ToUpperInvariant()
+                        SoDay = request.SoDay.ToUpperInvariant(),
+                        request.Quantity
                     })
                     .Select(group => group.First())
                     .ToList();
@@ -330,18 +348,21 @@ namespace WindowsFormsApp5
         {
             SetLoadingProgress(true, "Đang tìm dữ liệu lot...");
             var progress = new Progress<string>(status => _loadingStatus.Text = status);
+            var quantityWarnings = new List<string>();
             try
             {
-                await Task.Run(() => LoadEdpData(progress));
+                rtbCanhBaoLotSaiSoLuong.Clear();
+                await Task.Run(() => LoadEdpData(progress, quantityWarnings));
                 RebuildPrintPages();
             }
             finally
             {
+                rtbCanhBaoLotSaiSoLuong.Lines = quantityWarnings.Distinct().ToArray();
                 SetLoadingProgress(false, string.Empty);
             }
         }
 
-        private void LoadEdpData(IProgress<string> progress)
+        private void LoadEdpData(IProgress<string> progress, List<string> quantityWarnings)
         {
             if (_template == null)
                 throw new InvalidOperationException("Mẫu edp.json chưa được tải.");
@@ -372,8 +393,40 @@ namespace WindowsFormsApp5
             var requestsBySequence = _requests
                 .GroupBy(request => request.Sequence, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
+            var eligibleOrders = new List<DataRow>();
+            foreach (DataRow orderRow in orderRows.Rows)
+            {
+                var sequence = GetValue(orderRow, "発注SEQ");
+                List<EdpRequest> requests;
+                if (!requestsBySequence.TryGetValue(sequence, out requests))
+                    continue;
+
+                var oracleQuantity = GetQrValue(orderRow, "発注数");
+                decimal orderQuantity;
+                var hasOrderQuantity = decimal.TryParse(oracleQuantity, NumberStyles.Number,
+                    CultureInfo.InvariantCulture, out orderQuantity);
+                var mismatchedQuantities = requests.Where(request => request.Quantity.HasValue &&
+                        (!hasOrderQuantity || request.Quantity.Value != orderQuantity))
+                    .Select(request => request.Quantity.Value.ToString(CultureInfo.InvariantCulture))
+                    .Distinct()
+                    .ToList();
+                if (mismatchedQuantities.Count > 0)
+                {
+                    quantityWarnings.Add("Lot " + GetValue(orderRow, "製番") + " (SEQ " + sequence +
+                        ") | Excel " + string.Join(", ", mismatchedQuantities) +
+                        " | 発注数 " + (string.IsNullOrEmpty(oracleQuantity) ? "(trống)" : oracleQuantity));
+                    continue;
+                }
+
+                eligibleOrders.Add(orderRow);
+            }
+
+            _labels.Clear();
+            if (eligibleOrders.Count == 0 && quantityWarnings.Count > 0)
+                return;
+
             var productCodeBySequence = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (DataRow row in orderRows.Rows)
+            foreach (var row in eligibleOrders)
             {
                 var sequence = GetValue(row, "発注SEQ");
                 var productCode = GetValue(row, "品目C");
@@ -460,9 +513,8 @@ namespace WindowsFormsApp5
                 .GroupBy(row => GetValue(row, "HINCD"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
 
-            _labels.Clear();
             progress.Report("Đang xử lý dữ liệu EDP...");
-            foreach (DataRow orderRow in orderRows.Rows)
+            foreach (var orderRow in eligibleOrders)
             {
                 var sequence = GetValue(orderRow, "発注SEQ");
                 string productCode;
@@ -475,7 +527,8 @@ namespace WindowsFormsApp5
                 if (!structuresByProduct.TryGetValue(productCode, out componentRows))
                     continue;
 
-                foreach (var request in requests)
+                foreach (var request in requests.GroupBy(item => item.SoDay, StringComparer.OrdinalIgnoreCase)
+                    .Select(group => group.First()))
                 {
                     foreach (var component in componentRows)
                     {
@@ -483,13 +536,14 @@ namespace WindowsFormsApp5
                             !string.Equals(GetValue(component, "SENBAN"), request.SoDay, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        _labels.Add(CreateLabel(orderRow, component, productCode, request.EdpSymbol));
+                        _labels.Add(CreateLabel(orderRow, component, productCode, request));
                     }
                 }
             }
 
-            if (_labels.Count == 0)
+            if (_labels.Count == 0 && quantityWarnings.Count == 0)
                 throw new InvalidOperationException("Đã tìm thấy DFW_H10F nhưng không có cấu thành tương ứng trong TDCJSIJI.");
+
         }
 
         private void RebuildPrintPages(bool? splitIntoTwoGroups = null)
@@ -538,11 +592,12 @@ namespace WindowsFormsApp5
                     .Where(name => !string.IsNullOrWhiteSpace(name))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                // Partition by quantity before matching; orders never cross between machine types.
+                // The day_# group is selected by its configured wire-number condition, regardless of quantity.
                 foreach (var group in groups.OrderByDescending(condition => condition.IsAutomatic)
                     .ThenByDescending(condition => condition.HasPairedTerminalSleeveConditions))
                 {
-                    var matched = remaining.Where(label => group.IsAutomatic ==
+                    var isHashWireGroup = string.Equals(group.ParentName, "day_#", StringComparison.OrdinalIgnoreCase);
+                    var matched = remaining.Where(label => isHashWireGroup || group.IsAutomatic ==
                         MeetsAutomaticQuantity(label, automaticMinimumQuantity)).Select(label => new
                     {
                         Label = label,
@@ -656,18 +711,19 @@ namespace WindowsFormsApp5
             AddGroupPages(pages, groupName, orderedLabels, printGroupName ?? groupName);
         }
 
-        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, string edpSymbol)
+        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, EdpRequest request)
         {
+            var orderQuantity = request.Quantity?.ToString(CultureInfo.InvariantCulture) ?? GetQrValue(orderRow, "発注数");
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["LotNumber"] = GetValue(orderRow, "製番"),
                 ["OrderSequence"] = GetValue(orderRow, "発注SEQ"),
-                ["OrderQuantity"] = GetQrValue(orderRow, "発注数"),
+                ["OrderQuantity"] = orderQuantity,
                 ["ProductCode"] = productCode,
-                ["QrContent"] = BuildQrContent(orderRow, component, productCode),
+                ["QrContent"] = BuildQrContent(orderRow, component, productCode, orderQuantity),
                 ["ProductCodePrefix"] = string.IsNullOrEmpty(productCode) ? string.Empty : productCode.Substring(0, 1),
                 ["ProductCodeBody"] = string.IsNullOrEmpty(productCode) ? string.Empty : productCode.Substring(1),
-                ["EdpSymbol"] = edpSymbol,
+                ["EdpSymbol"] = request.EdpSymbol,
                 ["SENBAN"] = GetValue(component, "SENBAN"),
                 ["MARKNO"] = GetValue(component, "MARKNO"),
                 ["SENSYU"] = GetDisplayCode(component, "SENSYU"),
@@ -703,7 +759,7 @@ namespace WindowsFormsApp5
             return new EdpLabel(values);
         }
 
-        private static string BuildQrContent(DataRow orderRow, DataRow component, string productCode)
+        private static string BuildQrContent(DataRow orderRow, DataRow component, string productCode, string orderQuantity)
         {
             // QR uses complete database codes, before removing display prefixes.
             // The last two fields are reserved and remain empty, as in the sample.
@@ -712,7 +768,7 @@ namespace WindowsFormsApp5
                 GetQrValue(component, "SENTYO"),
                 GetQrValue(component, "KAWAA"),
                 GetQrValue(component, "KAWAB"),
-                GetQrValue(orderRow, "発注数"),
+                orderQuantity,
                 GetQrValue(orderRow, "発注SEQ"),
                 GetQrValue(orderRow, "発注SEQ2"),
                 (productCode ?? string.Empty).Trim(),
@@ -1297,6 +1353,7 @@ namespace WindowsFormsApp5
         {
             public string Sequence { get; set; }
             public string EdpSymbol { get; set; }
+            public decimal? Quantity { get; set; }
             public string SoDay { get; set; }
         }
 

@@ -39,8 +39,10 @@ namespace WindowsFormsApp5
             this.btnPrintLotNo = new System.Windows.Forms.Button();
             this.btnExportExcel = new System.Windows.Forms.Button();
             this.rtbLotNo = new System.Windows.Forms.RichTextBox();
+            this.rtbCanhBaoLotSaiSoLuong = new System.Windows.Forms.RichTextBox();
             this.tableLayoutPanel1.SuspendLayout();
             this.panel2.SuspendLayout();
+            this.groupBox1.SuspendLayout();
             this.SuspendLayout();
             // 
             // tableLayoutPanel1
@@ -116,6 +118,7 @@ namespace WindowsFormsApp5
             // 
             this.groupBox1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
             | System.Windows.Forms.AnchorStyles.Left)));
+            this.groupBox1.Controls.Add(this.rtbCanhBaoLotSaiSoLuong);
             this.groupBox1.Location = new System.Drawing.Point(181, 2);
             this.groupBox1.Name = "groupBox1";
             this.groupBox1.Size = new System.Drawing.Size(185, 556);
@@ -132,9 +135,9 @@ namespace WindowsFormsApp5
             this.btnPrintLotNo.Text = "Xem trước / in";
             this.btnPrintLotNo.UseVisualStyleBackColor = true;
             this.btnPrintLotNo.Click += new System.EventHandler(this.btnPrintLotNo_Click);
-            //
+            // 
             // btnExportExcel
-            //
+            // 
             this.btnExportExcel.Location = new System.Drawing.Point(6, 127);
             this.btnExportExcel.Name = "btnExportExcel";
             this.btnExportExcel.Size = new System.Drawing.Size(165, 23);
@@ -153,6 +156,16 @@ namespace WindowsFormsApp5
             this.rtbLotNo.TabIndex = 2;
             this.rtbLotNo.Text = "Chưa nhập file Excel";
             // 
+            // rtbCanhBaoLotSaiSoLuong
+            // 
+            this.rtbCanhBaoLotSaiSoLuong.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
+            this.rtbCanhBaoLotSaiSoLuong.Location = new System.Drawing.Point(3, 157);
+            this.rtbCanhBaoLotSaiSoLuong.Name = "rtbCanhBaoLotSaiSoLuong";
+            this.rtbCanhBaoLotSaiSoLuong.Size = new System.Drawing.Size(176, 397);
+            this.rtbCanhBaoLotSaiSoLuong.TabIndex = 3;
+            this.rtbCanhBaoLotSaiSoLuong.Text = "Cảnh báo Lot sai số lượng";
+            // 
             // PrintEDP
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -163,6 +176,7 @@ namespace WindowsFormsApp5
             this.Text = "PrintEDP";
             this.tableLayoutPanel1.ResumeLayout(false);
             this.panel2.ResumeLayout(false);
+            this.groupBox1.ResumeLayout(false);
             this.ResumeLayout(false);
 
         }
@@ -179,5 +193,6 @@ namespace WindowsFormsApp5
         private System.Windows.Forms.Button btnOpenCondition;
         private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.GroupBox groupBox2;
+        private System.Windows.Forms.RichTextBox rtbCanhBaoLotSaiSoLuong;
     }
 }

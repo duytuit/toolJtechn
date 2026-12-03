@@ -1,21 +1,15 @@
 using System;
 using System.Configuration;
 using System.Diagnostics;
-using System.Drawing;
+using System.Globalization;
 using System.IO;
-using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using MySql.Data.MySqlClient;
 
 namespace AppVtec
 {
     public partial class Form1 : Form
     {
-        //test
-        private const string PdfTable = "upload_data";
-        private const string ScanCodeColumn = "code";
-        private const string PdfUrlColumn = "url";
         private const string PdfBasePathEnvironmentVariable = "APPVTEC_PDF_BASE_PATH";
 
         public Form1()
@@ -28,38 +22,11 @@ namespace AppVtec
             basePathTextBox.Text = string.IsNullOrWhiteSpace(savedBasePath)
                 ? ConfigurationManager.AppSettings["PathDefault"] ?? string.Empty
                 : savedBasePath;
-            SetDatabaseStatus("Đang kiểm tra kết nối MySQL...", Color.DimGray);
         }
 
-        private async void Form1_Shown(object sender, EventArgs e)
+        private void Form1_Shown(object sender, EventArgs e)
         {
-            await UpdateDatabaseStatusAsync();
             scanTextBox.Focus();
-        }
-
-        private async Task UpdateDatabaseStatusAsync()
-        {
-            try
-            {
-                using (var connection = new MySqlConnection(GetMySqlConnectionString()))
-                {
-                    await connection.OpenAsync();
-                }
-
-                SetDatabaseStatus("Kết nối MySQL thành công.", Color.ForestGreen);
-            }
-            catch (ConfigurationErrorsException ex)
-            {
-                SetDatabaseStatus("Cấu hình MySQL không hợp lệ: " + ex.Message, Color.Firebrick);
-            }
-            catch (InvalidOperationException ex)
-            {
-                SetDatabaseStatus("Chưa cấu hình MySQL: " + ex.Message, Color.DarkOrange);
-            }
-            catch (MySqlException ex)
-            {
-                SetDatabaseStatus("Kết nối MySQL thất bại: " + ex.Message, Color.Firebrick);
-            }
         }
 
         private async void ScanTextBox_KeyDown(object sender, KeyEventArgs e)
@@ -68,92 +35,90 @@ namespace AppVtec
                 return;
 
             e.SuppressKeyPress = true;
+            var folder = basePathTextBox.Text.Trim();
+            pdfPathTextBox.Clear();
             string scanCode;
             if (!TryExtractScanCode(scanTextBox.Text, out scanCode))
             {
-                messageLabel.Text = "Mã QR không đúng định dạng hoặc thiếu mã ở trường thứ ba.";
+                messageLabel.Text = "Nhập mã sản phẩm hoặc quét mã QR có mã sản phẩm ở trường thứ ba.";
                 scanTextBox.Clear();
-                scanTextBox.Focus();
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                messageLabel.Text = "Chưa nhập thư mục PDF.";
                 return;
             }
 
             scanTextBox.Enabled = false;
-            messageLabel.Text = "Đang tra cứu mã " + scanCode + "...";
+            openPdfButton.Enabled = false;
+            messageLabel.Text = "Đang tìm PDF cho mã " + scanCode + "...";
             try
             {
-                var pdfPath = await FindPdfPathAsync(scanCode);
+                var pdfPath = await Task.Run(() => FindPdfPath(folder, scanCode));
                 if (pdfPath == null)
                 {
-                    messageLabel.Text = "Không tìm thấy mã scan trong cơ sở dữ liệu.";
+                    messageLabel.Text = "Không tìm thấy PDF cho mã " + scanCode + ".";
                     return;
                 }
 
                 pdfPathTextBox.Text = pdfPath;
                 OpenPdf();
             }
-            catch (ConfigurationErrorsException ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
-                messageLabel.Text = "Cấu hình MySQL không hợp lệ: " + ex.Message;
-            }
-            catch (InvalidOperationException ex)
-            {
-                messageLabel.Text = ex.Message;
-            }
-            catch (MySqlException ex)
-            {
-                SetDatabaseStatus("Lỗi truy vấn MySQL: " + ex.Message, Color.Firebrick);
-                messageLabel.Text = "Không thể tra cứu mã scan.";
+                messageLabel.Text = "Không thể truy cập thư mục PDF: " + ex.Message;
             }
             finally
             {
+                openPdfButton.Enabled = true;
                 scanTextBox.Enabled = true;
                 scanTextBox.Clear();
                 scanTextBox.Focus();
             }
         }
 
-        private static bool TryExtractScanCode(string scannedQr, out string scanCode)
+        private static bool TryExtractScanCode(string input, out string scanCode)
         {
-            scanCode = null;
-            if (string.IsNullOrWhiteSpace(scannedQr))
-                return false;
-
-            var fields = scannedQr.Split(',');
-            if (fields.Length < 3)
-                return false;
-
-            scanCode = fields[2].Trim();
-            return !string.IsNullOrWhiteSpace(scanCode);
+            var fields = input.Split(',');
+            scanCode = fields.Length >= 3 ? fields[2].Trim() : input.Trim();
+            return fields.Length != 2 && scanCode.Length > 0 &&
+                scanCode.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
         }
 
-        private async Task<string> FindPdfPathAsync(string scanCode)
+        private static string FindPdfPath(string folder, string scanCode)
         {
-            var sql = "SELECT `" + PdfUrlColumn + "` FROM `" + PdfTable + "` WHERE `" +
-                ScanCodeColumn + "` = @scanCode LIMIT 2";
+            var versionPrefix = scanCode + "-v";
+            string bestPath = null;
+            var bestVersion = -2;
 
-            using (var connection = new MySqlConnection(GetMySqlConnectionString()))
+            foreach (var path in Directory.EnumerateFiles(Path.GetFullPath(folder), "*.pdf"))
             {
-                await connection.OpenAsync();
-                using (var command = new MySqlCommand(sql, connection))
+                if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var name = Path.GetFileNameWithoutExtension(path);
+                var version = -1;
+                if (!string.Equals(name, scanCode, StringComparison.OrdinalIgnoreCase) &&
+                    (!name.StartsWith(versionPrefix, StringComparison.OrdinalIgnoreCase) ||
+                     !int.TryParse(name.Substring(versionPrefix.Length), NumberStyles.None,
+                         CultureInfo.InvariantCulture, out version)))
                 {
-                    command.Parameters.AddWithValue("@scanCode", scanCode);
-                    using (var reader = await command.ExecuteReaderAsync())
-                    {
-                        if (!await reader.ReadAsync())
-                            return null;
+                    continue;
+                }
 
-                        if (reader.IsDBNull(0))
-                            throw new InvalidOperationException("Bản ghi tìm thấy nhưng chưa có đường dẫn PDF.");
-
-                        var pdfPath = Convert.ToString(reader.GetValue(0));
-                        if (await reader.ReadAsync())
-                            throw new InvalidOperationException("Mã scan khớp nhiều bản ghi. Vui lòng kiểm tra dữ liệu DB.");
-
-                        return pdfPath;
-                    }
+                if (version > bestVersion)
+                {
+                    bestVersion = version;
+                    bestPath = path;
                 }
             }
+
+            return bestPath;
         }
+
 
         private void OpenPdfButton_Click(object sender, EventArgs e)
         {
@@ -194,65 +159,13 @@ namespace AppVtec
                 return;
             }
 
-            string pdfUri;
-            var basePath = basePathTextBox.Text.Trim();
-            if (!string.IsNullOrWhiteSpace(basePath))
+            if (!File.Exists(pdfLocation))
             {
-                if (!Directory.Exists(basePath))
-                {
-                    messageLabel.Text = "Thư mục PDF cấu hình không tồn tại.";
-                    return;
-                }
-
-                var fileName = GetPdfFileName(pdfLocation);
-                if (string.IsNullOrWhiteSpace(fileName) ||
-                    !string.Equals(Path.GetExtension(fileName), ".pdf", StringComparison.OrdinalIgnoreCase))
-                {
-                    messageLabel.Text = "Không lấy được tên file PDF từ trường url.";
-                    return;
-                }
-
-                var combinedPath = Path.Combine(basePath, fileName);
-                if (!File.Exists(combinedPath))
-                {
-                    messageLabel.Text = "Không tìm thấy file trong thư mục PDF cấu hình.";
-                    return;
-                }
-
-                pdfUri = new Uri(Path.GetFullPath(combinedPath)).AbsoluteUri;
+                messageLabel.Text = "Không tìm thấy file PDF theo đường dẫn đã tra cứu.";
+                return;
             }
-            else
-            {
-                Uri absoluteUri;
-                if (Uri.TryCreate(pdfLocation, UriKind.Absolute, out absoluteUri) &&
-                    (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps))
-                {
-                    if (!string.Equals(Path.GetExtension(absoluteUri.AbsolutePath), ".pdf",
-                        StringComparison.OrdinalIgnoreCase))
-                    {
-                        messageLabel.Text = "URL được tra cứu không trỏ đến file PDF.";
-                        return;
-                    }
 
-                    pdfUri = absoluteUri.AbsoluteUri;
-                }
-                else
-                {
-                    if (!File.Exists(pdfLocation))
-                    {
-                        messageLabel.Text = "Không tìm thấy file PDF theo đường dẫn đã tra cứu.";
-                        return;
-                    }
-
-                    if (!string.Equals(Path.GetExtension(pdfLocation), ".pdf", StringComparison.OrdinalIgnoreCase))
-                    {
-                        messageLabel.Text = "Đường dẫn được tra cứu không trỏ đến file PDF.";
-                        return;
-                    }
-
-                    pdfUri = new Uri(Path.GetFullPath(pdfLocation)).AbsoluteUri;
-                }
-            }
+            var pdfUri = new Uri(pdfLocation).AbsoluteUri;
 
             try
             {
@@ -274,30 +187,7 @@ namespace AppVtec
             return twoScreensRadioButton.Checked ? 2 : 1;
         }
 
-        private void SetDatabaseStatus(string text, Color color)
-        {
-            databaseStatusLabel.Text = "Trạng thái DB: " + text;
-            databaseStatusLabel.ForeColor = color;
-        }
-
-        private string GetMySqlConnectionString()
-        {
-            var settings = ConfigurationManager.ConnectionStrings["VtecMySql"];
-            if (settings == null || string.IsNullOrWhiteSpace(settings.ConnectionString))
-                throw new ConfigurationErrorsException("Không tìm thấy connection string VtecMySql trong App.config.");
-
-            var password = ConfigurationManager.AppSettings["VtecMySqlPasswordProtected"];
-            if (string.IsNullOrWhiteSpace(password))
-                throw new ConfigurationErrorsException("Thiếu mật khẩu VtecMySqlPasswordProtected trong App.config.");
-
-            var builder = new MySqlConnectionStringBuilder(settings.ConnectionString)
-            {
-                Password = password,
-                ConnectionTimeout = 10
-            };
-            return builder.ConnectionString;
-        }
-          public void checkUpdate()
+        public void checkUpdate()
         {
             try
             {
@@ -346,17 +236,6 @@ namespace AppVtec
             {
                 MessageBox.Show("Lỗi kiểm tra cập nhật: " + ex.Message, "Cập nhật", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-        private static string GetPdfFileName(string pdfLocation)
-        {
-            Uri absoluteUri;
-            if (Uri.TryCreate(pdfLocation, UriKind.Absolute, out absoluteUri) &&
-                (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps))
-            {
-                return Path.GetFileName(Uri.UnescapeDataString(absoluteUri.AbsolutePath));
-            }
-
-            return Path.GetFileName(pdfLocation);
         }
     }
 }

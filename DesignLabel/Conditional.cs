@@ -598,10 +598,10 @@ namespace WindowsFormsApp5
             public int GetMatchPriority(string senban, string wire, string terminalA, string terminalB, string sleeveA, string sleeveB)
             {
                 var order = GetConditionOrder();
-                var hasPairedConditions = HasPairedTerminalSleeveConditions;
-                if (hasPairedConditions)
+                var hasPairA = IsPartCode(NormalizeCode(terminalA)) && IsPartCode(NormalizeCode(sleeveA));
+                var hasPairB = IsPartCode(NormalizeCode(terminalB)) && IsPartCode(NormalizeCode(sleeveB));
+                if (hasPairA || hasPairB)
                 {
-                    var hasPairA = IsPartCode(NormalizeCode(terminalA)) && IsPartCode(NormalizeCode(sleeveA));
                     if (!hasPairA)
                     {
                         terminalA = terminalB;
@@ -609,6 +609,10 @@ namespace WindowsFormsApp5
                     }
                     terminalB = null;
                     sleeveB = null;
+                }
+                else if (HasPairedTerminalSleeveConditions)
+                {
+                    return -1;
                 }
 
                 var firstMatchPriority = -1;

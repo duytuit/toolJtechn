@@ -15,6 +15,7 @@ namespace Vudaco.ContractFiles.Repositories
     {
         Task<PaginatedResultReact<object>> GetObjectNoDebitHasFileNCCAsync(FileInfoDto FileInfoDto, int page, int pageSize, CancellationToken cancellationToken);
         Task<PaginatedResultReact<object>> GetObjectHasDebitHasFileNCCAsync(FileInfoDto FileInfoDto, int page, int pageSize, CancellationToken cancellationToken);
+        Task<PaginatedResultReact<object>> GetContractFilesAsync(FileInfoDetailDto FileInfoDetailDto, int page, int pageSize, CancellationToken cancellationToken);
         Task<PaginatedResultReact<object>> GetObjectNotFileGia(FileInfoDto FileInfo, int page, int pageSize, CancellationToken cancellationToken);
         Task<PaginatedResultReact<object>> GetObjectHasFileGia(FileInfoDto FileInfo, int page, int pageSize, CancellationToken cancellationToken);
         Task<PaginatedResultReact<object>> GetObjectNoVoLuuBai(FileInfoDto FileInfo, int page, int pageSize, CancellationToken cancellationToken);

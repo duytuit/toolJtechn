@@ -75,6 +75,91 @@ namespace Vudaco.ContractFiles.Repositories
             };
             return _results;
         }
+        public async Task<PaginatedResultReact<object>> GetContractFilesAsync(FileInfoDetailDto FileInfoDetailDto, int page, int pageSize, CancellationToken cancellationToken)
+        {
+            page = page <= 0 ? 1 : page;
+            pageSize = pageSize <= 0 ? 500 : pageSize;
+            int offset = (page - 1) * pageSize;
+            var sql = $@"
+                    SELECT 
+                        f.id,
+                        f.bill,
+                        f.file_number,
+                        f.accounting_date,
+                        f.quantity,
+                        p.abbreviation,
+                        d.name AS storage_name
+                    FROM file_infos f 
+                    LEFT JOIN partner_details p_detail 
+                            ON p_detail.id = f.customer_detail_id
+                    LEFT JOIN partners p 
+                            ON p.id = p_detail.partner_id
+                    LEFT JOIN data_storages d 
+                            ON d.id = f.storage_id
+                    WHERE p_detail.status =1 AND f.deleted_at IS NULL
+                      AND p_detail.deleted_at IS NULL
+                      AND p.deleted_at IS NULL";
+            if (FileInfoDetailDto.StorageId > 0)
+            {
+                sql += $@" AND f.storage_id = {FileInfoDetailDto.StorageId}";
+            }
+            if (FileInfoDetailDto.FromDate.HasValue && FileInfoDetailDto.ToDate.HasValue)
+            {
+                // Cộng thêm 1 ngày cho ToDate
+                var toDateNext = FileInfoDetailDto.ToDate.Value.Date.AddDays(1);
+                // Format chuẩn yyyy-MM-dd HH:mm:ss để SQL hiểu đúng
+                sql += $@" AND f.accounting_date >= '{FileInfoDetailDto.FromDate.Value:yyyy-MM-dd}' 
+                AND f.accounting_date < '{toDateNext:yyyy-MM-dd}'";
+            }
+            if (!string.IsNullOrEmpty(FileInfoDetailDto.KeySearch))
+            {
+                sql += $@" AND (f.file_number LIKE '%{FileInfoDetailDto.KeySearch}%' OR f.bill LIKE '%{FileInfoDetailDto.KeySearch}%' OR p.abbreviation LIKE '%{FileInfoDetailDto.KeySearch}%')";
+            }
+            // 👉 ORDER + PAGINATION
+            sql += $@"
+                ORDER BY f.updated_at DESC
+                OFFSET {offset} ROWS
+                FETCH NEXT {pageSize} ROWS ONLY";
+            var results = await SqlServerHelpers.ExecuteQuerySqlAsync(_configuration.GetConnectionString("DefaultConnection"), sql, cancellationToken);
+            var expandedResults = new List<object>();
+            foreach (var result in results)
+            {
+                var row = result as IDictionary<string, object>;
+                if (row == null || !row.TryGetValue("bill", out var billValue) || !(billValue is string bill) || !bill.Contains("+"))
+                {
+                    expandedResults.Add(result);
+                    continue;
+                }
+
+                var bills = bill.Split(new[] { '+' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(value => value.Trim())
+                    .Where(value => !string.IsNullOrEmpty(value))
+                    .ToList();
+
+                if (bills.Count == 0)
+                {
+                    expandedResults.Add(result);
+                    continue;
+                }
+
+                foreach (var splitBill in bills)
+                {
+                    var splitRow = new Dictionary<string, object>(row)
+                    {
+                        ["bill"] = splitBill
+                    };
+                    expandedResults.Add(splitRow);
+                }
+            }
+
+            var _results = new PaginatedResultReact<object>
+            {
+                Data = expandedResults,
+                PageNum = page,
+                PageSize = pageSize
+            };
+            return _results;
+        }
          public async Task<PaginatedResultReact<object>> GetObjectHasDebitHasFileNCCAsync(FileInfoDto FileInfoDto, int page, int pageSize, CancellationToken cancellationToken)
         {
             var sql = $@"

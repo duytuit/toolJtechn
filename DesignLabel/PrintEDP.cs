@@ -593,45 +593,53 @@ namespace WindowsFormsApp5
                     .Where(name => !string.IsNullOrWhiteSpace(name))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                // The day_# group is selected by its configured wire-number condition, regardless of quantity.
-                foreach (var group in groups.OrderByDescending(condition => condition.IsAutomatic)
-                    .ThenByDescending(condition => condition.HasPairedTerminalSleeveConditions))
+                var orderedGroups = groups.OrderByDescending(condition => condition.IsAutomatic)
+                    .ThenByDescending(condition => condition.HasPairedTerminalSleeveConditions).ToList();
+                // Try the other terminal only after the normal rules have run for every group.
+                foreach (var useUnpairedTerminal in new[] { false, true })
                 {
-                    var isHashWireGroup = string.Equals(group.ParentName, "day_#", StringComparison.OrdinalIgnoreCase);
-                    var matched = remaining.Where(label => isHashWireGroup || group.IsAutomatic ==
-                        MeetsAutomaticQuantity(label, automaticMinimumQuantity)).Select(label => new
+                    // The day_# group is selected by its configured wire-number condition, regardless of quantity.
+                    foreach (var group in orderedGroups)
                     {
-                        Label = label,
-                        Priority = group.GetLabelMatchPriority(label.Get("SENBAN"), label.Get("SENSYU"), label.Get("TASCDA"),
-                            label.Get("TASCDB"), label.Get("GUMCDA"), label.Get("GUMCDB"))
-                    }).Where(match => match.Priority >= 0).OrderBy(match => match.Priority)
-                        .Select(match => match.Label).ToList();
+                        var isHashWireGroup = string.Equals(group.ParentName, "day_#", StringComparison.OrdinalIgnoreCase);
+                        var requiresMinimumQuantity = group.IsAutomatic && !isHashWireGroup;
+                        Func<string, string, string, string, string, string, int> matchPriority = group.GetLabelMatchPriority;
+                        if (useUnpairedTerminal)
+                            matchPriority = group.GetUnpairedTerminalMatchPriority;
 
-                    foreach (var label in matched)
-                    {
-                        var priority = group.GetLabelMatchPriority(label.Get("SENBAN"), label.Get("SENSYU"), label.Get("TASCDA"),
-                            label.Get("TASCDB"), label.Get("GUMCDA"), label.Get("GUMCDB"));
-                        label.MatchedCondition = group.GetMatchCategory(priority);
-                        if (group.IsAutomatic)
-                            label.MatchedCondition = "発注数 >= " + automaticMinimumQuantity.ToString(
-                                System.Globalization.CultureInfo.InvariantCulture) + " + " + label.MatchedCondition;
+                        var matched = remaining.Where(label => !requiresMinimumQuantity ||
+                            MeetsAutomaticQuantity(label, automaticMinimumQuantity)).Select(label => new
+                        {
+                            Label = label,
+                            Priority = matchPriority(label.Get("SENBAN"), label.Get("SENSYU"), label.Get("TASCDA"),
+                                label.Get("TASCDB"), label.Get("GUMCDA"), label.Get("GUMCDB"))
+                        }).Where(match => match.Priority >= 0).OrderBy(match => match.Priority).ToList();
+
+                        foreach (var match in matched)
+                        {
+                            var label = match.Label;
+                            label.MatchedCondition = group.GetMatchCategory(match.Priority);
+                            if (requiresMinimumQuantity)
+                                label.MatchedCondition = "発注数 >= " + automaticMinimumQuantity.ToString(
+                                    System.Globalization.CultureInfo.InvariantCulture) + " + " + label.MatchedCondition;
+                        }
+                        List<EdpLabel> parentLabels;
+                        if (!labelsByParent.TryGetValue(group.ParentName, out parentLabels))
+                        {
+                            parentLabels = new List<EdpLabel>();
+                            labelsByParent.Add(group.ParentName, parentLabels);
+                        }
+                        parentLabels.AddRange(matched.Select(match => match.Label));
+                        List<EdpLabel> machineLabels;
+                        if (!labelsByMachine.TryGetValue(group.Name, out machineLabels))
+                        {
+                            machineLabels = new List<EdpLabel>();
+                            labelsByMachine.Add(group.Name, machineLabels);
+                        }
+                        machineLabels.AddRange(matched.Select(match => match.Label));
+                        var assigned = new HashSet<EdpLabel>(matched.Select(match => match.Label));
+                        remaining.RemoveAll(label => assigned.Contains(label));
                     }
-                    List<EdpLabel> parentLabels;
-                    if (!labelsByParent.TryGetValue(group.ParentName, out parentLabels))
-                    {
-                        parentLabels = new List<EdpLabel>();
-                        labelsByParent.Add(group.ParentName, parentLabels);
-                    }
-                    parentLabels.AddRange(matched);
-                    List<EdpLabel> machineLabels;
-                    if (!labelsByMachine.TryGetValue(group.Name, out machineLabels))
-                    {
-                        machineLabels = new List<EdpLabel>();
-                        labelsByMachine.Add(group.Name, machineLabels);
-                    }
-                    machineLabels.AddRange(matched);
-                    var assigned = new HashSet<EdpLabel>(matched);
-                    remaining.RemoveAll(label => assigned.Contains(label));
                 }
 
                 if (groupByParent)

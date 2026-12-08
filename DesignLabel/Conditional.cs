@@ -589,6 +589,20 @@ namespace WindowsFormsApp5
                 return GetMatchPriority(senban, wire, terminalA, terminalB, sleeveA, sleeveB);
             }
 
+            public int GetUnpairedTerminalMatchPriority(string senban, string wire, string terminalA, string terminalB,
+                string sleeveA, string sleeveB)
+            {
+                if (!HasCodes(tanshi) || HasCodes(gom))
+                    return -1;
+
+                var hasPairA = IsPartCode(NormalizeCode(terminalA)) && IsPartCode(NormalizeCode(sleeveA));
+                var hasPairB = IsPartCode(NormalizeCode(terminalB)) && IsPartCode(NormalizeCode(sleeveB));
+                if (hasPairA == hasPairB)
+                    return -1;
+
+                return GetMatchPriority(senban, wire, hasPairA ? terminalB : terminalA, null, null, null);
+            }
+
             public string GetMatchCategory(int priority)
             {
                 var order = GetConditionOrder();

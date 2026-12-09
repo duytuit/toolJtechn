@@ -88,7 +88,8 @@ namespace Vudaco.ContractFiles.Repositories
                         f.accounting_date,
                         f.quantity,
                         p.abbreviation,
-                        d.name AS storage_name
+                        d.name AS storage_name,
+                        f.note
                     FROM file_infos f 
                     LEFT JOIN partner_details p_detail 
                             ON p_detail.id = f.customer_detail_id
@@ -113,7 +114,7 @@ namespace Vudaco.ContractFiles.Repositories
             }
             if (!string.IsNullOrEmpty(FileInfoDetailDto.KeySearch))
             {
-                sql += $@" AND (f.file_number LIKE '%{FileInfoDetailDto.KeySearch}%' OR f.bill LIKE '%{FileInfoDetailDto.KeySearch}%' OR p.abbreviation LIKE '%{FileInfoDetailDto.KeySearch}%')";
+                sql += $@" AND (f.file_number LIKE '%{FileInfoDetailDto.KeySearch}%' OR f.bill LIKE '%{FileInfoDetailDto.KeySearch}%' OR p.abbreviation LIKE '%{FileInfoDetailDto.KeySearch}%' OR f.note LIKE '%{FileInfoDetailDto.KeySearch}%')";
             }
             // 👉 ORDER + PAGINATION
             sql += $@"

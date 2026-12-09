@@ -49,6 +49,7 @@ namespace WindowsFormsApp5
             {
                 var settings = LoadAutomaticSettings(ConfigurationDirectory);
                 numericUpDown1.Value = settings.MinimumOrderQuantity;
+                maxOrderQuantityInput.Value = settings.MaximumOrderQuantity;
                 phantach2nhom.Checked = settings.SplitIntoTwoGroups;
             }
             catch (Exception ex)
@@ -56,6 +57,7 @@ namespace WindowsFormsApp5
                 MessageBox.Show("Không thể đọc ngưỡng máy tự động: " + ex.Message);
             }
             numericUpDown1.ValueChanged += (s, e) => SaveAutomaticSettings();
+            maxOrderQuantityInput.ValueChanged += (s, e) => SaveAutomaticSettings();
             phantach2nhom.CheckedChanged += (s, e) => SaveAutomaticSettings();
             LoadMachineCutList();
         }
@@ -415,6 +417,7 @@ namespace WindowsFormsApp5
                 var settings = new AutomaticPrintSettings
                 {
                     MinimumOrderQuantity = numericUpDown1.Value,
+                    MaximumOrderQuantity = decimal.ToInt32(maxOrderQuantityInput.Value),
                     SplitIntoTwoGroups = phantach2nhom.Checked
                 };
                 File.WriteAllText(Path.Combine(ConfigurationDirectory, "AutoMachineSettings.json"),
@@ -432,8 +435,9 @@ namespace WindowsFormsApp5
             var settings = File.Exists(path)
                 ? JsonConvert.DeserializeObject<AutomaticPrintSettings>(File.ReadAllText(path))
                 : new AutomaticPrintSettings();
-            if (settings == null || settings.MinimumOrderQuantity < 0 || settings.MinimumOrderQuantity > int.MaxValue)
-                throw new InvalidDataException("Ngưỡng số lượng máy tự động không hợp lệ.");
+            if (settings == null || settings.MinimumOrderQuantity < 0 || settings.MinimumOrderQuantity > int.MaxValue ||
+                settings.MaximumOrderQuantity < 1)
+                throw new InvalidDataException("Cài đặt số lượng EDP không hợp lệ.");
             return settings;
         }
 
@@ -441,6 +445,9 @@ namespace WindowsFormsApp5
         {
             [JsonProperty("min_order_quantity")]
             public decimal MinimumOrderQuantity { get; set; } = 7m;
+
+            [JsonProperty("max_order_quantity")]
+            public int MaximumOrderQuantity { get; set; } = 50;
 
             [JsonProperty("split_into_two_groups")]
             public bool SplitIntoTwoGroups { get; set; }

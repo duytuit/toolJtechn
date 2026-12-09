@@ -54,6 +54,8 @@ namespace WindowsFormsApp5
             this.richTextBox4 = new System.Windows.Forms.RichTextBox();
             this.groupBox1 = new System.Windows.Forms.GroupBox();
             this.numericUpDown1 = new System.Windows.Forms.NumericUpDown();
+            this.maxOrderQuantityInput = new System.Windows.Forms.NumericUpDown();
+            this.maxOrderQuantityLabel = new System.Windows.Forms.Label();
             this.label6 = new System.Windows.Forms.Label();
             this.phantach2nhom = new System.Windows.Forms.CheckBox();
             this.tableLayoutPanel1.SuspendLayout();
@@ -65,6 +67,7 @@ namespace WindowsFormsApp5
             this.groupBox3.SuspendLayout();
             this.groupBox1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numericUpDown1)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.maxOrderQuantityInput)).BeginInit();
             this.SuspendLayout();
             // 
             // richTextBox1
@@ -73,7 +76,7 @@ namespace WindowsFormsApp5
             | System.Windows.Forms.AnchorStyles.Left)));
             this.richTextBox1.Location = new System.Drawing.Point(3, 67);
             this.richTextBox1.Name = "richTextBox1";
-            this.richTextBox1.Size = new System.Drawing.Size(110, 288);
+            this.richTextBox1.Size = new System.Drawing.Size(110, 266);
             this.richTextBox1.TabIndex = 0;
             this.richTextBox1.Text = "";
             // 
@@ -83,7 +86,7 @@ namespace WindowsFormsApp5
             | System.Windows.Forms.AnchorStyles.Left)));
             this.richTextBox2.Location = new System.Drawing.Point(118, 67);
             this.richTextBox2.Name = "richTextBox2";
-            this.richTextBox2.Size = new System.Drawing.Size(122, 288);
+            this.richTextBox2.Size = new System.Drawing.Size(122, 266);
             this.richTextBox2.TabIndex = 1;
             this.richTextBox2.Text = "";
             // 
@@ -93,7 +96,7 @@ namespace WindowsFormsApp5
             | System.Windows.Forms.AnchorStyles.Left)));
             this.richTextBox3.Location = new System.Drawing.Point(245, 67);
             this.richTextBox3.Name = "richTextBox3";
-            this.richTextBox3.Size = new System.Drawing.Size(114, 287);
+            this.richTextBox3.Size = new System.Drawing.Size(114, 265);
             this.richTextBox3.TabIndex = 2;
             this.richTextBox3.Text = "";
             // 
@@ -276,9 +279,9 @@ namespace WindowsFormsApp5
             this.groupBox3.Controls.Add(this.richTextBox1);
             this.groupBox3.Controls.Add(this.richTextBox2);
             this.groupBox3.Controls.Add(this.richTextBox3);
-            this.groupBox3.Location = new System.Drawing.Point(1, 81);
+            this.groupBox3.Location = new System.Drawing.Point(1, 103);
             this.groupBox3.Name = "groupBox3";
-            this.groupBox3.Size = new System.Drawing.Size(474, 359);
+            this.groupBox3.Size = new System.Drawing.Size(474, 337);
             this.groupBox3.TabIndex = 14;
             this.groupBox3.TabStop = false;
             this.groupBox3.Text = "Cập nhật thông tin nhóm điều kiện";
@@ -308,18 +311,20 @@ namespace WindowsFormsApp5
             | System.Windows.Forms.AnchorStyles.Left)));
             this.richTextBox4.Location = new System.Drawing.Point(363, 67);
             this.richTextBox4.Name = "richTextBox4";
-            this.richTextBox4.Size = new System.Drawing.Size(108, 287);
+            this.richTextBox4.Size = new System.Drawing.Size(108, 265);
             this.richTextBox4.TabIndex = 10;
             this.richTextBox4.Text = "";
             // 
             // groupBox1
             // 
             this.groupBox1.Controls.Add(this.phantach2nhom);
+            this.groupBox1.Controls.Add(this.maxOrderQuantityInput);
+            this.groupBox1.Controls.Add(this.maxOrderQuantityLabel);
             this.groupBox1.Controls.Add(this.numericUpDown1);
             this.groupBox1.Controls.Add(this.label6);
             this.groupBox1.Location = new System.Drawing.Point(3, 9);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(472, 67);
+            this.groupBox1.Size = new System.Drawing.Size(472, 89);
             this.groupBox1.TabIndex = 13;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "Thiết lập lọc số lượng EDP cho máy tự động";
@@ -336,6 +341,24 @@ namespace WindowsFormsApp5
             0,
             0});
             // 
+            // maxOrderQuantityInput
+            //
+            this.maxOrderQuantityInput.Location = new System.Drawing.Point(162, 53);
+            this.maxOrderQuantityInput.Minimum = 1;
+            this.maxOrderQuantityInput.Maximum = int.MaxValue;
+            this.maxOrderQuantityInput.Name = "maxOrderQuantityInput";
+            this.maxOrderQuantityInput.Size = new System.Drawing.Size(120, 20);
+            this.maxOrderQuantityInput.TabIndex = 15;
+            this.maxOrderQuantityInput.Value = 50;
+            //
+            // maxOrderQuantityLabel
+            //
+            this.maxOrderQuantityLabel.AutoSize = true;
+            this.maxOrderQuantityLabel.Location = new System.Drawing.Point(22, 55);
+            this.maxOrderQuantityLabel.Name = "maxOrderQuantityLabel";
+            this.maxOrderQuantityLabel.TabIndex = 14;
+            this.maxOrderQuantityLabel.Text = "Số lượng tối đa mỗi tem";
+            //
             // label6
             // 
             this.label6.AutoSize = true;
@@ -375,6 +398,7 @@ namespace WindowsFormsApp5
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numericUpDown1)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.maxOrderQuantityInput)).EndInit();
             this.ResumeLayout(false);
 
         }
@@ -407,6 +431,8 @@ namespace WindowsFormsApp5
         private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.Label label6;
         private System.Windows.Forms.NumericUpDown numericUpDown1;
+        private System.Windows.Forms.NumericUpDown maxOrderQuantityInput;
+        private System.Windows.Forms.Label maxOrderQuantityLabel;
         private System.Windows.Forms.CheckBox phantach2nhom;
     }
 }

@@ -1,1 +1,1 @@
-\\192.168.207.6\jtecdata\JTEC_PD_PROGAM\TUIT\1.Project\3.JtecFactory\
+\\192.168.207.6\jtecdata\JTEC_PD_PROGAM\TUIT\1.Project\8.InEDP\WindowsFormsApp5.exe

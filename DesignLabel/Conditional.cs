@@ -26,6 +26,8 @@ namespace WindowsFormsApp5
         private readonly TreeView machineGroupTree = new TreeView();
         private readonly Button btnAddParentGroup = new Button();
         private readonly CheckBox chkGroupBySensyu = new CheckBox();
+        private readonly TextBox conditionSearchInput = new TextBox();
+        private readonly ListView conditionSearchResults = new ListView();
         internal bool SplitIntoTwoGroups
         {
             get { return phantach2nhom.Checked; }
@@ -34,6 +36,15 @@ namespace WindowsFormsApp5
         public Conditional()
         {
             InitializeComponent();
+            var clearCacheButton = new Button
+            {
+                Text = "Clear cache all",
+                Location = new Point(323, 50),
+                Size = new Size(123, 25),
+                UseVisualStyleBackColor = true
+            };
+            clearCacheButton.Click += ClearCacheButton_Click;
+            groupBox1.Controls.Add(clearCacheButton);
             conditionColumns = new Dictionary<string, Tuple<Label, RichTextBox>>(StringComparer.Ordinal)
             {
                 { "loai_day", Tuple.Create(label1, richTextBox1) },
@@ -62,13 +73,26 @@ namespace WindowsFormsApp5
             LoadMachineCutList();
         }
 
+        private async void ClearCacheButton_Click(object sender, EventArgs e)
+        {
+            var button = (Button)sender;
+            button.Enabled = false;
+            await System.Threading.Tasks.Task.Run(PrintEDP.ClearWireShelfCache);
+            if (IsDisposed)
+                return;
+
+            button.Enabled = true;
+            MessageBox.Show(this, "Đã xóa cache vị trí kệ dây. Dữ liệu sẽ được tra lại khi tải lot.",
+                "Clear cache all", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         private void InitializeMachineGroupTree()
         {
             groupBox2.Text = "Nhóm cha / nhóm máy";
             tableLayoutPanel3.Controls.Remove(lboxmay);
             lboxmay.Dispose();
             tableLayoutPanel3.RowStyles.Clear();
-            tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Absolute, 70F));
+            tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Absolute, 100F));
             tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             txtMaSP.Location = new Point(3, 2);
@@ -103,7 +127,108 @@ namespace WindowsFormsApp5
             machineGroupTree.DragEnter += machineGroupTree_DragEnter;
             machineGroupTree.DragOver += machineGroupTree_DragOver;
             machineGroupTree.DragDrop += machineGroupTree_DragDrop;
-            tableLayoutPanel3.Controls.Add(machineGroupTree, 0, 1);
+            var searchLabel = new Label
+            {
+                AutoSize = true,
+                Location = new Point(3, 70),
+                Text = "Tìm giá trị lọc"
+            };
+            conditionSearchInput.Location = new Point(87, 67);
+            conditionSearchInput.Width = 206;
+            conditionSearchInput.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            conditionSearchInput.AccessibleName = searchLabel.Text;
+            conditionSearchInput.TextChanged += (s, e) => RefreshConditionSearch();
+            panel3.Controls.Add(searchLabel);
+            panel3.Controls.Add(conditionSearchInput);
+
+            conditionSearchResults.Dock = DockStyle.Fill;
+            conditionSearchResults.View = View.Details;
+            conditionSearchResults.FullRowSelect = true;
+            conditionSearchResults.MultiSelect = false;
+            conditionSearchResults.Visible = false;
+            conditionSearchResults.Columns.Add("Nhóm / Máy", 105);
+            conditionSearchResults.Columns.Add("Điều kiện", 75);
+            conditionSearchResults.Columns.Add("Giá trị", 110);
+            conditionSearchResults.ItemActivate += OpenConditionSearchResult;
+
+            var groupContent = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            groupContent.Controls.Add(machineGroupTree);
+            groupContent.Controls.Add(conditionSearchResults);
+            tableLayoutPanel3.Controls.Add(groupContent, 0, 1);
+        }
+
+        private void RefreshConditionSearch()
+        {
+            var query = conditionSearchInput.Text.Trim();
+            var searching = query.Length > 0;
+            machineGroupTree.Visible = !searching;
+            conditionSearchResults.Visible = searching;
+            txtMaSP.Enabled = btnAddConditition.Enabled = btnAddParentGroup.Enabled = btnXoa.Enabled = !searching;
+            chkGroupBySensyu.Enabled = !searching && machineGroupTree.SelectedNode != null;
+            conditionSearchResults.BeginUpdate();
+            try
+            {
+                conditionSearchResults.Items.Clear();
+                if (!searching)
+                    return;
+
+                foreach (var group in LoadPrintGroups(ConfigurationDirectory))
+                {
+                    AddConditionSearchMatches(group, "Loại dây", group.loai_day, query);
+                    AddConditionSearchMatches(group, "Tanshi", group.tanshi, query);
+                    AddConditionSearchMatches(group, "Gôm", group.gom, query);
+                    AddConditionSearchMatches(group, "Số dây", group.soday, query);
+                }
+
+                if (conditionSearchResults.Items.Count == 0)
+                    conditionSearchResults.Items.Add("Không tìm thấy");
+            }
+            catch (Exception ex)
+            {
+                var result = conditionSearchResults.Items.Add("Lỗi đọc điều kiện");
+                result.SubItems.Add(string.Empty);
+                result.SubItems.Add(ex.Message);
+            }
+            finally
+            {
+                conditionSearchResults.EndUpdate();
+            }
+        }
+
+        private void AddConditionSearchMatches(ConditionData group, string field, List<string> values, string query)
+        {
+            if (values == null)
+                return;
+
+            foreach (var value in values)
+            {
+                if (value == null || value.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+
+                var result = conditionSearchResults.Items.Add(group.ParentName + " / " + group.Name);
+                result.SubItems.Add(field);
+                result.SubItems.Add(value);
+                result.Tag = group;
+            }
+        }
+
+        private void OpenConditionSearchResult(object sender, EventArgs e)
+        {
+            if (conditionSearchResults.SelectedItems.Count == 0 ||
+                !(conditionSearchResults.SelectedItems[0].Tag is ConditionData group))
+                return;
+
+            conditionSearchInput.Clear();
+            var parent = machineGroupTree.Nodes.Cast<TreeNode>().FirstOrDefault(node => node.Text == group.ParentName);
+            var machine = parent?.Nodes.Cast<TreeNode>().FirstOrDefault(node => node.Text == group.Name);
+            if (machine == null)
+                return;
+
+            machineGroupTree.SelectedNode = machine;
+            machine.EnsureVisible();
+            machineGroupTree.Focus();
+            lbMayCat.Text = group.Name;
+            LoadMachineCondition(group.Name);
         }
 
         private void machineGroupTree_ItemDrag(object sender, ItemDragEventArgs e)
@@ -345,6 +470,8 @@ namespace WindowsFormsApp5
             try
             {
                 File.WriteAllText(filePath, json);
+                if (conditionSearchInput.TextLength > 0)
+                    RefreshConditionSearch();
                 MessageBox.Show("Đã lưu file " + machineName + ".json");
             }
             catch (Exception ex)
@@ -621,21 +748,24 @@ namespace WindowsFormsApp5
                 var order = GetConditionOrder();
                 var hasPairA = IsPartCode(NormalizeCode(terminalA)) && IsPartCode(NormalizeCode(sleeveA));
                 var hasPairB = IsPartCode(NormalizeCode(terminalB)) && IsPartCode(NormalizeCode(sleeveB));
-                if (hasPairA || hasPairB)
+                if (hasPairA)
                 {
-                    if (!hasPairA)
-                    {
-                        terminalA = terminalB;
-                        sleeveA = sleeveB;
-                    }
-                    terminalB = null;
-                    sleeveB = null;
-                }
-                else if (HasPairedTerminalSleeveConditions)
-                {
-                    return -1;
+                    var priorityA = GetConditionMatchPriority(order, senban, wire, terminalA, null, sleeveA, null);
+                    if (priorityA >= 0)
+                        return priorityA;
                 }
 
+                if (hasPairB)
+                    return GetConditionMatchPriority(order, senban, wire, terminalB, null, sleeveB, null);
+
+                return hasPairA || HasPairedTerminalSleeveConditions
+                    ? -1
+                    : GetConditionMatchPriority(order, senban, wire, terminalA, terminalB, sleeveA, sleeveB);
+            }
+
+            private int GetConditionMatchPriority(List<string> order, string senban, string wire,
+                string terminalA, string terminalB, string sleeveA, string sleeveB)
+            {
                 var firstMatchPriority = -1;
                 for (int priority = 0; priority < order.Count; priority++)
                 {

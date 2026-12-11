@@ -38,6 +38,10 @@ namespace WindowsFormsApp5
         private bool? _splitIntoTwoGroups;
         private bool _isPrinting;
         private const int BarcodeImageCacheCapacity = 128;
+        private static readonly TimeSpan WireShelfCacheDuration = TimeSpan.FromMinutes(2);
+        private static readonly object WireShelfCacheLock = new object();
+        private static readonly Dictionary<string, (string Shelf, DateTime ExpiresAt)> WireShelfCache =
+            new Dictionary<string, (string Shelf, DateTime ExpiresAt)>(StringComparer.Ordinal);
 
         public PrintEDP()
         {
@@ -57,6 +61,12 @@ namespace WindowsFormsApp5
             plPriviewPageLotNo.Resize += PreviewPanel_Resize;
             plPriviewPageLotNo.Paint += PreviewPanel_Paint;
             LoadTemplate();
+        }
+
+        internal static void ClearWireShelfCache()
+        {
+            lock (WireShelfCacheLock)
+                WireShelfCache.Clear();
         }
 
         private void InitializeLoadingProgress()
@@ -514,6 +524,7 @@ namespace WindowsFormsApp5
                 LEFT JOIN ShelfLocations GB ON GB.PartCode = TRIM(C.GUMCDB)";
             progress.Report("Đang tải cấu thành và vị trí kệ...");
             var structureRows = _oracle.ExecuteDataTable(structureSql, productParameters.ToArray());
+            var wireShelves = LoadWireShelves(structureRows);
             var structuresByProduct = structureRows.Rows.Cast<DataRow>()
                 .GroupBy(row => GetValue(row, "HINCD"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -541,7 +552,8 @@ namespace WindowsFormsApp5
                             !string.Equals(GetValue(component, "SENBAN"), request.SoDay, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        _labels.Add(CreateLabel(orderRow, component, productCode, request));
+                        wireShelves.TryGetValue(GetWireShelfCode(component), out var wireShelf);
+                        _labels.Add(CreateLabel(orderRow, component, productCode, request, wireShelf));
                     }
                 }
             }
@@ -727,14 +739,69 @@ namespace WindowsFormsApp5
             int maximumOrderQuantity, string printGroupName = null)
         {
             var orderedLabels = labels
-                .GroupBy(label => label.Get("SENSYU"), StringComparer.OrdinalIgnoreCase)
-                .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
-                .SelectMany(group => group)
+                .GroupBy(label => label.Get("SENSYU"), StringComparer.Ordinal)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+                .SelectMany(group => group
+                    .OrderBy(label => label.Get("GUMCDA"), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(label => label.Get("GUMCDB"), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(label => label.Get("TASCDA"), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(label => label.Get("TASCDB"), StringComparer.OrdinalIgnoreCase))
                 .ToList();
             AddGroupPages(pages, groupName, orderedLabels, maximumOrderQuantity, printGroupName);
         }
 
-        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, EdpRequest request)
+        private static string GetWireShelfCode(DataRow component)
+        {
+            return GetValue(component, "SENSYU").Replace(" ", string.Empty);
+        }
+
+        private Dictionary<string, string> LoadWireShelves(DataTable components)
+        {
+            var wireCodes = components.Rows.Cast<DataRow>()
+                .Select(GetWireShelfCode)
+                .Where(code => code.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var shelves = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            lock (WireShelfCacheLock)
+            {
+                var now = DateTime.UtcNow;
+                foreach (var code in WireShelfCache.Where(entry => entry.Value.ExpiresAt <= now)
+                    .Select(entry => entry.Key).ToList())
+                    WireShelfCache.Remove(code);
+
+                var missingCodes = wireCodes.Where(code => !WireShelfCache.ContainsKey(code)).ToList();
+                const int batchSize = 1000;
+                for (var start = 0; start < missingCodes.Count; start += batchSize)
+                {
+                    var batch = missingCodes.Skip(start).Take(batchSize).ToList();
+                    var parameters = batch.Select((code, index) => new OracleParameter(
+                        ":wire" + index, OracleDbType.Varchar2) { Value = code }).ToArray();
+                    const string wireCodeSql = "REPLACE(Z.品目K || Z.品目C, ' ', '')";
+                    var sql = @"
+                        SELECT " + wireCodeSql + @" AS WireCode, MAX(TRIM(Z.棚番)) AS ShelfNumber
+                        FROM JTC_USER.TAD_Z60M Z
+                        WHERE TRIM(Z.場所C) = '1510'
+                          AND " + wireCodeSql + " IN (" + string.Join(", ", parameters.Select(parameter => parameter.ParameterName)) + @")
+                        GROUP BY " + wireCodeSql;
+                    var rows = _oracle.ExecuteDataTable(sql, parameters);
+                    var locations = rows.Rows.Cast<DataRow>().ToDictionary(
+                        row => GetValue(row, "WireCode"), row => GetValue(row, "ShelfNumber"), StringComparer.Ordinal);
+                    var expiresAt = DateTime.UtcNow.Add(WireShelfCacheDuration);
+                    foreach (var code in batch)
+                        WireShelfCache[code] = (locations.TryGetValue(code, out var shelf) ? shelf : string.Empty, expiresAt);
+                }
+
+                foreach (var code in wireCodes)
+                    shelves.Add(code, WireShelfCache[code].Shelf);
+            }
+
+            return shelves;
+        }
+
+        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, EdpRequest request,
+            string wireShelf)
         {
             var orderQuantity = request.Quantity?.ToString(CultureInfo.InvariantCulture) ?? GetQrValue(orderRow, "発注数");
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -750,6 +817,7 @@ namespace WindowsFormsApp5
                 ["SENBAN"] = GetValue(component, "SENBAN"),
                 ["MARKNO"] = GetValue(component, "MARKNO"),
                 ["SENSYU"] = GetDisplayCode(component, "SENSYU"),
+                ["ShelfWire"] = wireShelf ?? string.Empty,
                 ["SENTYO"] = GetValue(component, "SENTYO"),
                 ["SURYO"] = GetValue(component, "SURYO"),
                 ["TABA"] = GetValue(component, "TABA"),
@@ -885,7 +953,7 @@ namespace WindowsFormsApp5
             {
                 new[] { "発注SEQ", "OrderSequence" }, new[] { "Ký hiệu EDP", "EdpSymbol" },
                 new[] { "品番", "ProductCode" }, new[] { "線番 (soday)", "SENBAN" },
-                new[] { "Loại dây", "SENSYU" }, new[] { "Chiều dài", "SENTYO" },
+                new[] { "Loại dây", "SENSYU" }, new[] { "Kệ dây", "ShelfWire" }, new[] { "Chiều dài", "SENTYO" },
                 new[] { "Số lượng (発注数)", "OrderQuantity" }, new[] { "束", "TABA" },
                 new[] { "Cos A", "TASCDA" }, new[] { "Cos B", "TASCDB" },
                 new[] { "Gôm A", "GUMCDA" }, new[] { "Gôm B", "GUMCDB" },
@@ -1271,7 +1339,8 @@ namespace WindowsFormsApp5
             var y = PixelsToMillimeters(item.Y);
             var width = PixelsToMillimeters(item.Width);
             var height = PixelsToMillimeters(item.Height);
-            var text = item.ReplaceText == true ? label.Get(GetPlaceholderKey(item.Text)) : item.Text;
+            var placeholderKey = item.ReplaceText == true ? GetPlaceholderKey(item.Text) : null;
+            var text = placeholderKey != null ? label.Get(placeholderKey) : item.Text;
 
             if (string.Equals(item.Type, "Label", StringComparison.OrdinalIgnoreCase))
             {
@@ -1310,7 +1379,44 @@ namespace WindowsFormsApp5
                                 : StringFormatFlags.NoWrap
                         })
                         {
-                            graphics.DrawString(text, font, brush, new RectangleF(x, y, width, height), format);
+                            if (item.Text == "{OrderQuantity}")
+                            {
+                                format.Alignment = StringAlignment.Far;
+                                format.LineAlignment = StringAlignment.Center;
+                            }
+                            else if (string.Equals(placeholderKey, "ShelfWire", StringComparison.OrdinalIgnoreCase))
+                            {
+                                format.Alignment = StringAlignment.Center;
+                                format.LineAlignment = StringAlignment.Center;
+                            }
+
+                            var bounds = new RectangleF(x, y, width, height);
+                            var isJapaneseCaption = placeholderKey == null && text.Any(character =>
+                                (character >= '\u3040' && character <= '\u30ff') ||
+                                (character >= '\u3400' && character <= '\u9fff') ||
+                                (character >= '\uff66' && character <= '\uff9f'));
+                            if (isJapaneseCaption ||
+                                string.Equals(placeholderKey, "SENSYU", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(placeholderKey, "GUMCDA", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(placeholderKey, "GUMCDB", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (width <= 0 || height <= 0)
+                                    return;
+
+                                var textSize = graphics.MeasureString(text, font, int.MaxValue, format);
+                                var scale = width / textSize.Width;
+                                if (isJapaneseCaption)
+                                    scale = Math.Min(scale, height / textSize.Height);
+
+                                if (scale < 1f)
+                                {
+                                    using (var fittedFont = new Font(font.FontFamily, font.Size * scale, style, font.Unit))
+                                        graphics.DrawString(text, fittedFont, brush, bounds, format);
+                                    return;
+                                }
+                            }
+
+                            graphics.DrawString(text, font, brush, bounds, format);
                         }
                     }
                 }

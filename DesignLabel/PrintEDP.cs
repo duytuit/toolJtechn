@@ -216,6 +216,7 @@ namespace WindowsFormsApp5
             }
             catch (Exception ex)
             {
+                _template = null;
                 MessageBox.Show("Không thể đọc mẫu EDP: " + ex.Message);
             }
         }
@@ -485,7 +486,7 @@ namespace WindowsFormsApp5
                     SELECT C.HINCD, C.SENBAN, C.MARKNO, C.SENSYU, C.SENTYO, C.SURYO, C.TABA,
                            C.TWIST1, C.TWIST2, C.TWIST3, C.TASCDA, C.TASMEIA, C.TASCDB, C.TASMEIB, C.BIKO,
                            C.NOUKI, C.KAWAA, C.KAWAB, C.GUMCDA, C.GUMCDB, C.JOINTGA, C.JOINTGB,
-                           C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2
+                           C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB
                     FROM TDCJSIJI C
                     WHERE " + string.Join(" OR ", structureConditions) + @"
                 ),
@@ -514,7 +515,7 @@ namespace WindowsFormsApp5
                 SELECT C.HINCD, C.SENBAN, C.MARKNO, C.SENSYU, C.SENTYO, C.SURYO, C.TABA,
                        C.TWIST1, C.TWIST2, C.TWIST3, C.TASCDA, C.TASMEIA, C.TASCDB, C.TASMEIB, C.BIKO,
                        C.NOUKI, C.KAWAA, C.KAWAB, C.GUMCDA, C.GUMCDB, C.JOINTGA, C.JOINTGB,
-                       C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2,
+                       C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB,
                        TA.ShelfNumber AS ShelfTerminalA, GA.ShelfNumber AS ShelfSleeveA,
                        TB.ShelfNumber AS ShelfTerminalB, GB.ShelfNumber AS ShelfSleeveB
                 FROM RequestedComponents C
@@ -845,6 +846,8 @@ namespace WindowsFormsApp5
                 ["ProcessingB"] = string.Join(Environment.NewLine,
                     new[] { GetValue(component, "INFOMEIB1"), GetValue(component, "INFOMEIB2") }
                         .Where(value => !string.IsNullOrWhiteSpace(value))),
+                ["WUTIA"] = GetValue(component, "WUTIA"),
+                ["WUTIB"] = GetValue(component, "WUTIB"),
                 ["BIKO"] = GetValue(component, "BIKO")
             };
             return new EdpLabel(values);
@@ -947,7 +950,7 @@ namespace WindowsFormsApp5
             details.Columns.Add("STT", typeof(int));
             details.Columns.Add("Nhóm");
             details.Columns.Add("Điều kiện khớp");
-            details.Columns.Add("Trang A4", typeof(int));
+            details.Columns.Add("Trang in", typeof(int));
             details.Columns.Add("Vị trí trên trang", typeof(int));
             var fields = new[]
             {
@@ -969,7 +972,7 @@ namespace WindowsFormsApp5
                 details.Columns.Add(field[0]);
 
             var printPages = new DataTable();
-            printPages.Columns.Add("Trang A4", typeof(int));
+            printPages.Columns.Add("Trang in", typeof(int));
             printPages.Columns.Add("Nhóm");
             printPages.Columns.Add("Loại trang");
             printPages.Columns.Add("Số EDP", typeof(int));
@@ -1039,6 +1042,15 @@ namespace WindowsFormsApp5
                     MessageBox.Show(this, "Vui lòng tích ít nhất một nhóm cần in.");
                     return;
                 }
+                if (selectedPages.Any(page => !page.IsGroupCover))
+                {
+                    var layoutError = GetLayoutFitError();
+                    if (layoutError != null)
+                    {
+                        MessageBox.Show(this, layoutError + " Hãy chỉnh lại kích thước hoặc vị trí trong Form1 trước khi in.");
+                        return;
+                    }
+                }
 
                 PrinterSettings printerSettings;
                 using (var dialog = new PrintDialog())
@@ -1088,12 +1100,22 @@ namespace WindowsFormsApp5
 
         private bool PrintPages(List<EdpPrintPage> pages, PrinterSettings printerSettings)
         {
+            if (pages.Any(page => !page.IsGroupCover))
+            {
+                var layoutError = GetLayoutFitError();
+                if (layoutError != null)
+                    throw new InvalidDataException(layoutError);
+            }
+
             using (var document = new PrintDocument())
             {
                 document.PrinterSettings = printerSettings;
                 document.DocumentName = "EDP";
                 document.PrintController = new StandardPrintController();
-                document.DefaultPageSettings.PaperSize = new PaperSize("A4", 827, 1169);
+                document.DefaultPageSettings.PaperSize = new PaperSize(
+                    _template.PaperSize ?? "Custom",
+                    MillimetersToHundredthsOfAnInch(GetPaperWidthMillimeters()),
+                    MillimetersToHundredthsOfAnInch(GetPaperHeightMillimeters()));
                 document.DefaultPageSettings.Landscape = false;
                 document.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
 
@@ -1102,7 +1124,7 @@ namespace WindowsFormsApp5
                 document.PrintPage += (s, args) =>
                 {
                     args.Graphics.PageUnit = GraphicsUnit.Millimeter;
-                    DrawA4Page(args.Graphics, pages[pageIndex], useBarcodeCache: false);
+                    DrawPage(args.Graphics, pages[pageIndex], useBarcodeCache: false);
                     pageIndex++;
                     args.HasMorePages = pageIndex < pages.Count;
                 };
@@ -1150,14 +1172,15 @@ namespace WindowsFormsApp5
             if (_template == null)
                 return;
 
-            var scale = (plPriviewPageLotNo.ClientSize.Width - 16f) / 210f;
+            var pageWidthMm = GetPaperWidthMillimeters();
+            var pageHeightMm = GetPaperHeightMillimeters();
+            var scale = (plPriviewPageLotNo.ClientSize.Width - 16f) / pageWidthMm;
             if (scale <= 0)
                 return;
 
-            const float pageWidthMm = 210f;
-            const float pageHeightMm = 297f;
             const float pageGapPixels = 16f;
             const float pageMarginPixels = 8f;
+            var layoutError = GetLayoutFitError();
             var pageCount = Math.Max(1, _printPages.Count);
             var pageWidthPixels = pageWidthMm * scale;
             var pageHeightPixels = pageHeightMm * scale;
@@ -1190,9 +1213,28 @@ namespace WindowsFormsApp5
                     e.Graphics.Transform = transform;
                 }
 
-                DrawA4Page(e.Graphics, pageIndex < _printPages.Count ? _printPages[pageIndex] : null,
-                    useBarcodeCache: true);
+                var page = pageIndex < _printPages.Count ? _printPages[pageIndex] : null;
+                DrawPage(e.Graphics, page, useBarcodeCache: true);
                 e.Graphics.Restore(state);
+                if (page != null && !page.IsGroupCover && layoutError != null)
+                {
+                    var warningBounds = new RectangleF(
+                        left + scrollPosition.X + 8,
+                        pageTop + 4,
+                        Math.Max(1, pageWidthPixels - 16),
+                        20);
+                    using (var warningFont = new Font("Arial", 9f, FontStyle.Bold))
+                    using (var warningBrush = new SolidBrush(Color.DarkRed))
+                    using (var backgroundBrush = new SolidBrush(Color.FromArgb(230, Color.White)))
+                    {
+                        e.Graphics.FillRectangle(backgroundBrush, warningBounds);
+                        e.Graphics.DrawString(
+                            "Mẫu vượt khổ giấy - hãy chỉnh trong Form1.",
+                            warningFont,
+                            warningBrush,
+                            warningBounds);
+                    }
+                }
             }
         }
 
@@ -1204,11 +1246,11 @@ namespace WindowsFormsApp5
 
         private void UpdatePreviewScrollSize()
         {
-            var scale = (plPriviewPageLotNo.ClientSize.Width - 16f) / 210f;
+            var scale = (plPriviewPageLotNo.ClientSize.Width - 16f) / GetPaperWidthMillimeters();
             if (scale <= 0)
                 return;
 
-            const float pageHeightMm = 297f;
+            var pageHeightMm = GetPaperHeightMillimeters();
             const float pageGapPixels = 16f;
             const float pageMarginPixels = 8f;
             var pageCount = Math.Max(1, _printPages.Count);
@@ -1220,47 +1262,72 @@ namespace WindowsFormsApp5
                 (int)Math.Ceiling(contentHeight));
         }
 
-        private void DrawA4Page(Graphics graphics, EdpPrintPage page, bool useBarcodeCache)
+        private void DrawPage(Graphics graphics, EdpPrintPage page, bool useBarcodeCache)
         {
-            using (var pageBrush = new SolidBrush(Color.White))
+            var pageWidthMm = GetPaperWidthMillimeters();
+            var pageHeightMm = GetPaperHeightMillimeters();
+            var state = graphics.Save();
+            try
             {
-                graphics.FillRectangle(pageBrush, 0, 0, 210, 297);
-            }
+                graphics.SetClip(
+                    new RectangleF(0, 0, pageWidthMm, pageHeightMm),
+                    System.Drawing.Drawing2D.CombineMode.Intersect);
+                using (var pageBrush = new SolidBrush(Color.White))
+                    graphics.FillRectangle(pageBrush, 0, 0, pageWidthMm, pageHeightMm);
 
-            if (page == null)
-                return;
-            if (page.IsGroupCover)
+                if (page == null)
+                    return;
+                if (page.IsGroupCover)
+                {
+                    DrawGroupCoverTitle(graphics, page.GroupName, pageWidthMm, pageHeightMm);
+                    return;
+                }
+
+                const float gapMm = 4.5f;
+                var labelHeightMm = PixelsToMillimeters(GetLabelHeightPixels());
+
+                var count = page.Labels.Count;
+                for (var index = 0; index < count; index++)
+                {
+                    var y = index * (labelHeightMm + gapMm);
+                    DrawLabel(graphics, 0f, y, page.Labels[index], useBarcodeCache);
+                }
+            }
+            finally
             {
-                DrawGroupCoverTitle(graphics, page.GroupName);
-                return;
+                graphics.Restore(state);
             }
+        }
 
+        private string GetLayoutFitError()
+        {
             const int labelsPerPage = 5;
-            const float pageWidthMm = 210f;
-            const float pageHeightMm = 297f;
-            const float gapMm = 6f;
+            const float gapMm = 4.5f;
+            var pageWidthMm = GetPaperWidthMillimeters();
+            var pageHeightMm = GetPaperHeightMillimeters();
             var labelWidthMm = PixelsToMillimeters(GetLabelWidthPixels());
             var labelHeightMm = PixelsToMillimeters(GetLabelHeightPixels());
             var totalHeightMm = labelsPerPage * labelHeightMm + (labelsPerPage - 1) * gapMm;
             if (labelWidthMm > pageWidthMm || totalHeightMm > pageHeightMm)
-                throw new InvalidDataException("Kích thước EDP không vừa khổ A4 khi in 5 nhãn.");
+                return string.Format(
+                    CultureInfo.CurrentCulture,
+                    "Mẫu EDP rộng {0:0.##} mm, 5 nhãn cao {1:0.##} mm; vượt khổ giấy {2:0.##} x {3:0.##} mm.",
+                    labelWidthMm,
+                    totalHeightMm,
+                    pageWidthMm,
+                    pageHeightMm);
 
-            var count = page.Labels.Count;
-            for (var index = 0; index < count; index++)
-            {
-                var x = (pageWidthMm - labelWidthMm) / 2f;
-                var y = index * (labelHeightMm + gapMm);
-                DrawLabel(graphics, x, y, page.Labels[index], useBarcodeCache);
-            }
+            return null;
         }
 
-        private static void DrawGroupCoverTitle(Graphics graphics, string title)
+        private static void DrawGroupCoverTitle(
+            Graphics graphics, string title, float pageWidthMm, float pageHeightMm)
         {
-            const float horizontalMarginMm = 10f;
-            const float titleWidthMm = 190f;
-            const float titleHeightMm = 10f;
-            const float topMarginMm = 8f;
-            const float bottomMarginMm = 8f;
+            var horizontalMarginMm = Math.Min(10f, pageWidthMm * 0.05f);
+            var titleWidthMm = pageWidthMm - horizontalMarginMm * 2f;
+            var titleHeightMm = Math.Min(10f, pageHeightMm / 4f);
+            var topMarginMm = Math.Min(8f, pageHeightMm * 0.03f);
+            var bottomMarginMm = Math.Min(8f, pageHeightMm * 0.03f);
             var titleText = title ?? string.Empty;
             var fontSize = 12f;
 
@@ -1290,7 +1357,7 @@ namespace WindowsFormsApp5
                     var topBounds = new RectangleF(
                         horizontalMarginMm, topMarginMm, titleWidthMm, titleHeightMm);
                     var bottomBounds = new RectangleF(
-                        horizontalMarginMm, 297f - bottomMarginMm - titleHeightMm,
+                        horizontalMarginMm, pageHeightMm - bottomMarginMm - titleHeightMm,
                         titleWidthMm, titleHeightMm);
                     graphics.DrawString(titleText, font, brush, topBounds, format);
 
@@ -1312,6 +1379,10 @@ namespace WindowsFormsApp5
         {
             var state = graphics.Save();
             graphics.TranslateTransform(x, y);
+            foreach (var item in _template.Items)
+                DrawLayoutItem(graphics, item, label, useBarcodeCache);
+
+            // Redraw the grid above shaded cells so the cell borders remain crisp.
             foreach (var line in _template.Lines ?? new List<Form1.LineObject>())
             {
                 using (var linePen = new Pen(Color.Black, Math.Max(0.15f, PixelsToMillimeters(line.Thickness))))
@@ -1324,9 +1395,6 @@ namespace WindowsFormsApp5
                         PixelsToMillimeters(line.End.Y));
                 }
             }
-
-            foreach (var item in _template.Items)
-                DrawLayoutItem(graphics, item, label, useBarcodeCache);
             graphics.Restore(state);
         }
 
@@ -1344,6 +1412,12 @@ namespace WindowsFormsApp5
 
             if (string.Equals(item.Type, "Label", StringComparison.OrdinalIgnoreCase))
             {
+                if (!string.IsNullOrWhiteSpace(item.BackgroundColor) && width > 0 && height > 0)
+                {
+                    using (var backgroundBrush = new SolidBrush(ColorTranslator.FromHtml(item.BackgroundColor)))
+                        graphics.FillRectangle(backgroundBrush, x, y, width, height);
+                }
+
                 if (string.IsNullOrEmpty(text))
                     return;
 
@@ -1360,21 +1434,31 @@ namespace WindowsFormsApp5
                 {
                     if (item.VerticalText == true)
                     {
-                        var currentY = y;
-                        foreach (var character in text.Replace("\r", string.Empty).Replace("\n", string.Empty))
+                        var textToDraw = text.Replace("\r", string.Empty).Replace("\n", string.Empty);
+                        var lineHeight = font.GetHeight(graphics);
+                        var currentY = y + Math.Max(0f, (height - lineHeight * textToDraw.Length) / 2f);
+                        foreach (var character in textToDraw)
                         {
                             if (currentY >= y + height)
                                 break;
-                            graphics.DrawString(character.ToString(), font, brush, new RectangleF(x, currentY, width, y + height - currentY));
-                            currentY += font.GetHeight(graphics);
+                            var characterText = character.ToString();
+                            var characterWidth = graphics.MeasureString(characterText, font).Width;
+                            var characterX = x + Math.Max(0f, (width - characterWidth) / 2f);
+                            graphics.DrawString(characterText, font, brush,
+                                new RectangleF(characterX, currentY, width - (characterX - x), y + height - currentY));
+                            currentY += lineHeight;
                         }
                     }
                     else
                     {
+                        var isFullTextNote =
+                            string.Equals(placeholderKey, "ProcessingA", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(placeholderKey, "ProcessingB", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(placeholderKey, "BIKO", StringComparison.OrdinalIgnoreCase);
                         using (var format = new StringFormat(StringFormat.GenericTypographic)
                         {
-                            Trimming = StringTrimming.EllipsisCharacter,
-                            FormatFlags = item.Text == "{ProcessingA}" || item.Text == "{ProcessingB}"
+                            Trimming = isFullTextNote ? StringTrimming.None : StringTrimming.EllipsisCharacter,
+                            FormatFlags = isFullTextNote
                                 ? (StringFormatFlags)0
                                 : StringFormatFlags.NoWrap
                         })
@@ -1391,11 +1475,77 @@ namespace WindowsFormsApp5
                             }
 
                             var bounds = new RectangleF(x, y, width, height);
+                            if (isFullTextNote)
+                            {
+                                const float minimumFontSize = 3f * 25.4f / 72f;
+                                Font fittedFont = null;
+                                try
+                                {
+                                    var layoutSize = new SizeF(width, 100000f);
+                                    var textSize = graphics.MeasureString(text, font, layoutSize, format);
+                                    if (textSize.Height > height)
+                                    {
+                                        using (var minimumFont = new Font(
+                                            font.FontFamily, minimumFontSize, style, font.Unit))
+                                        {
+                                            if (graphics.MeasureString(text, minimumFont, layoutSize, format).Height > height)
+                                                throw new InvalidDataException(
+                                                    "Ghi chú đầu A/B vượt quá kích thước ô, không thể hiển thị đầy đủ.");
+                                        }
+
+                                        var minimumSize = minimumFontSize;
+                                        var maximumSize = font.Size;
+                                        for (var iteration = 0; iteration < 16; iteration++)
+                                        {
+                                            var candidateSize = (minimumSize + maximumSize) / 2f;
+                                            using (var candidateFont = new Font(
+                                                font.FontFamily, candidateSize, style, font.Unit))
+                                            {
+                                                var candidateHeight = graphics.MeasureString(
+                                                    text, candidateFont, layoutSize, format).Height;
+                                                if (candidateHeight <= height)
+                                                    minimumSize = candidateSize;
+                                                else
+                                                    maximumSize = candidateSize;
+                                            }
+                                        }
+
+                                        fittedFont = new Font(font.FontFamily, minimumSize, style, font.Unit);
+                                    }
+
+                                    graphics.DrawString(text, fittedFont ?? font, brush, bounds, format);
+                                }
+                                finally
+                                {
+                                    if (fittedFont != null)
+                                        fittedFont.Dispose();
+                                }
+                                return;
+                            }
+
                             var isJapaneseCaption = placeholderKey == null && text.Any(character =>
                                 (character >= '\u3040' && character <= '\u30ff') ||
                                 (character >= '\u3400' && character <= '\u9fff') ||
                                 (character >= '\uff66' && character <= '\uff9f'));
-                            if (isJapaneseCaption ||
+                            var isKawamukiValue =
+                                string.Equals(placeholderKey, "KAWAA", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(placeholderKey, "KAWAB", StringComparison.OrdinalIgnoreCase);
+                            var isTerminalValue =
+                                string.Equals(placeholderKey, "TASCDA", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(placeholderKey, "TASCDB", StringComparison.OrdinalIgnoreCase);
+                            var isEdpSymbol = string.Equals(
+                                placeholderKey, "EdpSymbol", StringComparison.OrdinalIgnoreCase);
+                            var isWutiValue =
+                                string.Equals(placeholderKey, "WUTIA", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(placeholderKey, "WUTIB", StringComparison.OrdinalIgnoreCase);
+                            if (isJapaneseCaption || item.ReplaceText != true || isKawamukiValue ||
+                                isWutiValue)
+                            {
+                                format.Alignment = StringAlignment.Center;
+                                format.LineAlignment = StringAlignment.Center;
+                            }
+                            if (isJapaneseCaption || isEdpSymbol || isKawamukiValue ||
+                                isWutiValue || isTerminalValue ||
                                 string.Equals(placeholderKey, "SENSYU", StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(placeholderKey, "GUMCDA", StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(placeholderKey, "GUMCDB", StringComparison.OrdinalIgnoreCase))
@@ -1405,7 +1555,8 @@ namespace WindowsFormsApp5
 
                                 var textSize = graphics.MeasureString(text, font, int.MaxValue, format);
                                 var scale = width / textSize.Width;
-                                if (isJapaneseCaption)
+                                if (isJapaneseCaption || isEdpSymbol || isKawamukiValue ||
+                                    isWutiValue || isTerminalValue)
                                     scale = Math.Min(scale, height / textSize.Height);
 
                                 if (scale < 1f)
@@ -1442,6 +1593,7 @@ namespace WindowsFormsApp5
                     using (var image = CreateBarcodeImage(text, format, item.Width, item.Height))
                         graphics.DrawImage(image, x, y, width, height);
                 }
+
                 return;
             }
 
@@ -1457,6 +1609,21 @@ namespace WindowsFormsApp5
         {
             var dpi = _template.Dpi.GetValueOrDefault(96f);
             return pixels * 25.4f / (dpi > 0 ? dpi : 96f);
+        }
+
+        private float GetPaperWidthMillimeters()
+        {
+            return _template.PaperWidth.Value;
+        }
+
+        private float GetPaperHeightMillimeters()
+        {
+            return _template.PaperHeight.Value;
+        }
+
+        private static int MillimetersToHundredthsOfAnInch(float millimeters)
+        {
+            return Math.Max(1, (int)Math.Round(millimeters / 25.4f * 100f));
         }
 
         private int GetLabelWidthPixels()
@@ -1623,26 +1790,69 @@ namespace WindowsFormsApp5
         {
             public Bitmap Render(BitMatrix matrix, BarcodeFormat format, string content)
             {
-                return RenderMatrix(matrix);
+                return RenderMatrix(matrix, format);
             }
 
             public Bitmap Render(BitMatrix matrix, BarcodeFormat format, string content, EncodingOptions options)
             {
-                return RenderMatrix(matrix);
+                return RenderMatrix(matrix, format);
             }
 
-            private static Bitmap RenderMatrix(BitMatrix matrix)
+            private static Bitmap RenderMatrix(BitMatrix matrix, BarcodeFormat format)
             {
-                var bitmap = new Bitmap(matrix.Width, matrix.Height, PixelFormat.Format32bppArgb);
-                var bounds = new Rectangle(0, 0, matrix.Width, matrix.Height);
-                var data = bitmap.LockBits(bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-                try
+                var left = 0;
+                var top = 0;
+                var right = matrix.Width - 1;
+                var bottom = matrix.Height - 1;
+                if (format == BarcodeFormat.QR_CODE)
                 {
-                    var row = new int[matrix.Width];
+                    var minX = matrix.Width;
+                    var minY = matrix.Height;
+                    var maxX = -1;
+                    var maxY = -1;
                     for (var y = 0; y < matrix.Height; y++)
                     {
                         for (var x = 0; x < matrix.Width; x++)
-                            row[x] = matrix[x, y] ? unchecked((int)0xFF000000) : unchecked((int)0xFFFFFFFF);
+                        {
+                            if (!matrix[x, y])
+                                continue;
+
+                            minX = Math.Min(minX, x);
+                            minY = Math.Min(minY, y);
+                            maxX = Math.Max(maxX, x);
+                            maxY = Math.Max(maxY, y);
+                        }
+                    }
+
+                    if (maxX >= minX && maxY >= minY)
+                    {
+                        left = minX;
+                        top = minY;
+                        right = maxX;
+                        bottom = maxY;
+                    }
+                }
+
+                var contentWidth = right - left + 1;
+                var contentHeight = bottom - top + 1;
+                var bitmap = new Bitmap(matrix.Width, matrix.Height, PixelFormat.Format32bppArgb);
+                var width = matrix.Width;
+                var height = matrix.Height;
+                var bounds = new Rectangle(0, 0, width, height);
+                var data = bitmap.LockBits(bounds, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var row = new int[width];
+                    for (var y = 0; y < height; y++)
+                    {
+                        var sourceY = top + (int)((long)y * contentHeight / height);
+                        for (var x = 0; x < width; x++)
+                        {
+                            var sourceX = left + (int)((long)x * contentWidth / width);
+                            row[x] = matrix[sourceX, sourceY]
+                                ? unchecked((int)0xFF000000)
+                                : unchecked((int)0xFFFFFFFF);
+                        }
                         Marshal.Copy(row, 0, IntPtr.Add(data.Scan0, y * data.Stride), row.Length);
                     }
                 }
@@ -1652,6 +1862,14 @@ namespace WindowsFormsApp5
                 }
 
                 return bitmap;
+            }
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            using (var form = new Form1())
+            {
+                form.ShowDialog(this);
             }
         }
     }

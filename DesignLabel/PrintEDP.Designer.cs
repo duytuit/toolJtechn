@@ -36,10 +36,11 @@ namespace WindowsFormsApp5
             this.btnOpenCondition = new System.Windows.Forms.Button();
             this.btnLoadLotNo = new System.Windows.Forms.Button();
             this.groupBox1 = new System.Windows.Forms.GroupBox();
+            this.rtbCanhBaoLotSaiSoLuong = new System.Windows.Forms.RichTextBox();
             this.btnPrintLotNo = new System.Windows.Forms.Button();
             this.btnExportExcel = new System.Windows.Forms.Button();
             this.rtbLotNo = new System.Windows.Forms.RichTextBox();
-            this.rtbCanhBaoLotSaiSoLuong = new System.Windows.Forms.RichTextBox();
+            this.button1 = new System.Windows.Forms.Button();
             this.tableLayoutPanel1.SuspendLayout();
             this.panel2.SuspendLayout();
             this.groupBox1.SuspendLayout();
@@ -70,6 +71,7 @@ namespace WindowsFormsApp5
             // 
             // panel2
             // 
+            this.panel2.Controls.Add(this.button1);
             this.panel2.Controls.Add(this.groupBox2);
             this.panel2.Controls.Add(this.btnOpenCondition);
             this.panel2.Controls.Add(this.btnLoadLotNo);
@@ -126,6 +128,16 @@ namespace WindowsFormsApp5
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "Thống kê kết quả";
             // 
+            // rtbCanhBaoLotSaiSoLuong
+            // 
+            this.rtbCanhBaoLotSaiSoLuong.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
+            this.rtbCanhBaoLotSaiSoLuong.Location = new System.Drawing.Point(3, 157);
+            this.rtbCanhBaoLotSaiSoLuong.Name = "rtbCanhBaoLotSaiSoLuong";
+            this.rtbCanhBaoLotSaiSoLuong.Size = new System.Drawing.Size(176, 397);
+            this.rtbCanhBaoLotSaiSoLuong.TabIndex = 3;
+            this.rtbCanhBaoLotSaiSoLuong.Text = "Cảnh báo Lot sai số lượng";
+            // 
             // btnPrintLotNo
             // 
             this.btnPrintLotNo.Location = new System.Drawing.Point(6, 69);
@@ -156,15 +168,15 @@ namespace WindowsFormsApp5
             this.rtbLotNo.TabIndex = 2;
             this.rtbLotNo.Text = "Chưa nhập file Excel";
             // 
-            // rtbCanhBaoLotSaiSoLuong
+            // button1
             // 
-            this.rtbCanhBaoLotSaiSoLuong.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left)));
-            this.rtbCanhBaoLotSaiSoLuong.Location = new System.Drawing.Point(3, 157);
-            this.rtbCanhBaoLotSaiSoLuong.Name = "rtbCanhBaoLotSaiSoLuong";
-            this.rtbCanhBaoLotSaiSoLuong.Size = new System.Drawing.Size(176, 397);
-            this.rtbCanhBaoLotSaiSoLuong.TabIndex = 3;
-            this.rtbCanhBaoLotSaiSoLuong.Text = "Cảnh báo Lot sai số lượng";
+            this.button1.Location = new System.Drawing.Point(6, 11);
+            this.button1.Name = "button1";
+            this.button1.Size = new System.Drawing.Size(165, 23);
+            this.button1.TabIndex = 8;
+            this.button1.Text = "Chỉnh mẫu EDP";
+            this.button1.UseVisualStyleBackColor = true;
+            this.button1.Click += new System.EventHandler(this.button1_Click);
             // 
             // PrintEDP
             // 
@@ -194,5 +206,6 @@ namespace WindowsFormsApp5
         private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.GroupBox groupBox2;
         private System.Windows.Forms.RichTextBox rtbCanhBaoLotSaiSoLuong;
+        private System.Windows.Forms.Button button1;
     }
 }

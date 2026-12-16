@@ -40,8 +40,8 @@ namespace WindowsFormsApp5
         private Point resizeStart;
 
         private ComboBox cmbPaperSize;
-        private int customPaperWidth = 1000;  // pixel
-        private int customPaperHeight = 1000; // pixel
+        private int customPaperWidth = 100;  // mm
+        private int customPaperHeight = 100; // mm
         private float dpi = 96f; // mặc định 96dpi
         private float zoomFactor = 1f;
         private const int canvasScrollPadding = 160;
@@ -172,11 +172,11 @@ namespace WindowsFormsApp5
 
             // Thêm các ô nhập kích thước khổ giấy
             var lblCustomSize = new Label { Text = "Rộng (mm):", Location = new Point(ctrlX, 290), AutoSize = true };
-            var txtCustomWidth = new TextBox { Location = new Point(ctrlX + 90, 288), Width = 90, Text = "100" };
+            var txtCustomWidth = new TextBox { Name = "txtCustomWidth", Location = new Point(ctrlX + 90, 288), Width = 90, Text = "100" };
             var lblCustomHeight = new Label { Text = "Cao (mm):", Location = new Point(ctrlX, 320), AutoSize = true };
-            var txtCustomHeight = new TextBox { Location = new Point(ctrlX + 90, 318), Width = 90, Text = "100" };
+            var txtCustomHeight = new TextBox { Name = "txtCustomHeight", Location = new Point(ctrlX + 90, 318), Width = 90, Text = "100" };
             var lblDpi = new Label { Text = "DPI:", Location = new Point(ctrlX, 350), AutoSize = true };
-            var txtDpi = new TextBox { Location = new Point(ctrlX + 90, 348), Width = 90, Text = "96" };
+            var txtDpi = new TextBox { Name = "txtDpi", Location = new Point(ctrlX + 90, 348), Width = 90, Text = "96" };
 
             // Sự kiện cập nhật giá trị khi thay đổi text
             txtCustomWidth.TextChanged += (s, e) => {
@@ -366,10 +366,9 @@ namespace WindowsFormsApp5
                     info = "Letter: 216x279mm, 96dpi";
                     break;
                 case "Tùy chỉnh":
-                    // mm to pixel: pixel = mm * dpi / 25.4
-                    paperWidth = MillimetersToPixels(customPaperWidth, dpi);
-                    paperHeight = MillimetersToPixels(customPaperHeight, dpi);
-                    info = $"Tùy chỉnh: {customPaperWidth}x{customPaperHeight}mm, {dpi}dpi";
+                    paperWidth = MillimetersToPixels(customPaperWidth, 96f);
+                    paperHeight = MillimetersToPixels(customPaperHeight, 96f);
+                    info = $"Tùy chỉnh: {customPaperWidth}x{customPaperHeight}mm, {dpi}dpi in";
                     break;
             }
             if (paperWidth > 0 && paperHeight > 0)
@@ -785,8 +784,8 @@ namespace WindowsFormsApp5
             {
                 var x = UnscaleValue(ctrl.Left);
                 var y = UnscaleValue(ctrl.Top);
-                var width = UnscaleValue(ctrl.Width);
-                var height = UnscaleValue(ctrl.Height);
+                var width = UnscaleSizeValue(ctrl.Width);
+                var height = UnscaleSizeValue(ctrl.Height);
                 var style = "left:" + x + "px;top:" + y + "px;width:" + width + "px;height:" + height + "px;";
 
                 if (ctrl is Label label)
@@ -856,6 +855,115 @@ namespace WindowsFormsApp5
             return "rgb(" + color.R + "," + color.G + "," + color.B + ")";
         }
 
+        private static bool IsJapaneseText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return false;
+
+            foreach (var character in text)
+            {
+                if ((character >= '\u3040' && character <= '\u30ff') ||
+                    (character >= '\u3400' && character <= '\u9fff') ||
+                    (character >= '\uff66' && character <= '\uff9f'))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool TryParseColor(string value, out Color color)
+        {
+            color = default(Color);
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+
+            var text = value.Trim();
+            if (text.StartsWith("#", StringComparison.Ordinal))
+                text = text.Substring(1);
+
+            if (text.Length == 6 &&
+                int.TryParse(text, System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out var rgb))
+            {
+                color = Color.FromArgb((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+                return true;
+            }
+
+            try
+            {
+                var known = ColorTranslator.FromHtml(text.StartsWith("#", StringComparison.Ordinal)
+                    ? "#" + text
+                    : text);
+                if (known.IsKnownColor)
+                {
+                    color = known;
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            return false;
+        }
+
+        private static string ColorToHex(Color color)
+        {
+            return "#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
+        }
+
+        private static Font FitFontToBounds(Graphics graphics, string text, Font font, Rectangle bounds)
+        {
+            if (string.IsNullOrEmpty(text) || bounds.Width <= 0 || bounds.Height <= 0)
+                return (Font)font.Clone();
+
+            using (var format = new StringFormat(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap
+            })
+            {
+                var maximumSize = font.Size;
+                var minimumSize = 1f;
+                var fittedSize = maximumSize;
+                for (var iteration = 0; iteration < 12; iteration++)
+                {
+                    var candidateSize = (minimumSize + maximumSize) / 2f;
+                    using (var candidate = new Font(font.FontFamily, candidateSize, font.Style, font.Unit))
+                    {
+                        var measured = graphics.MeasureString(text, candidate, bounds.Size, format);
+                        if (measured.Width <= bounds.Width && measured.Height <= bounds.Height)
+                        {
+                            fittedSize = candidateSize;
+                            minimumSize = candidateSize;
+                        }
+                        else
+                        {
+                            maximumSize = candidateSize;
+                        }
+                    }
+                }
+                return new Font(font.FontFamily, fittedSize, font.Style, font.Unit);
+            }
+        }
+
+        private static void FitJapaneseLabelInsideBounds(RotatableLabel label)
+        {
+            if (!IsJapaneseText(label.Text))
+                return;
+
+            using (var graphics = label.CreateGraphics())
+            using (var fittedFont = FitFontToBounds(
+                graphics,
+                label.Text.Replace("\r", string.Empty).Replace("\n", string.Empty),
+                label.Font,
+                label.ClientRectangle))
+            {
+                label.Font = (Font)fittedFont.Clone();
+            }
+        }
+
         private static string GetHtmlBorderStyle(Control control)
         {
             switch (control is Label label ? label.BorderStyle : (control as PictureBox)?.BorderStyle ?? BorderStyle.None)
@@ -916,14 +1024,25 @@ namespace WindowsFormsApp5
             // Draw lines
             foreach (var line in lines)
             {
-                using (var pen = new Pen(Color.Black, Math.Max(1f, line.Thickness / zoomFactor)))
-                    g.DrawLine(pen, ScalePoint(line.Start, 1f / zoomFactor), ScalePoint(line.End, 1f / zoomFactor));
+                var lineWidth = line.Thickness / zoomFactor * sourceDpi / 96f;
+                using (var pen = new Pen(Color.Black, Math.Max(0.1f, lineWidth)))
+                    g.DrawLine(pen, ToTemplatePoint(line.Start), ToTemplatePoint(line.End));
             }
             // Draw controls content without borders
             foreach (Control ctrl in designPanel.Controls)
             {
                 if (ctrl is Label lbl)
                 {
+                    var left = ToTemplateCoordinate(lbl.Left);
+                    var top = ToTemplateCoordinate(lbl.Top);
+                    var width = ToTemplateSizeValue(lbl.Width);
+                    var height = ToTemplateSizeValue(lbl.Height);
+                    if (lbl.BackColor.ToArgb() != Color.White.ToArgb())
+                    {
+                        using (var backgroundBrush = new SolidBrush(lbl.BackColor))
+                            g.FillRectangle(backgroundBrush, left, top, width, height);
+                    }
+
                     using (var brush = new SolidBrush(lbl.ForeColor))
                     using (var font = new Font(
                         lbl.Font.FontFamily,
@@ -931,32 +1050,73 @@ namespace WindowsFormsApp5
                         lbl.Font.Style,
                         GraphicsUnit.Pixel))
                     {
-                        var left = UnscaleValue(lbl.Left);
-                        var top = UnscaleValue(lbl.Top);
                         if (lbl is RotatableLabel rotatable && rotatable.VerticalText)
                         {
                             var text = (lbl.Text ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
-                            float y = top + UnscaleValue(lbl.Padding.Top);
+                            var lineHeight = font.GetHeight(g);
+                            var totalHeight = lineHeight * text.Length;
+                            float y = top + Math.Max(0f, (height - totalHeight) / 2f);
                             foreach (var character in text)
                             {
-                                g.DrawString(character.ToString(), font, brush, left + UnscaleValue(lbl.Padding.Left), y);
-                                y += g.MeasureString(character.ToString(), font).Height;
+                                var characterText = character.ToString();
+                                var characterWidth = g.MeasureString(characterText, font).Width;
+                                var x = left + Math.Max(0f, (width - characterWidth) / 2f);
+                                g.DrawString(characterText, font, brush, x, y);
+                                y += lineHeight;
                             }
                         }
                         else
                         {
-                            g.DrawString(lbl.Text, font, brush, new PointF(left, top));
+                            if (IsJapaneseText(lbl.Text) ||
+                                !((lbl.Tag as ElementData)?.ReplaceText ?? false))
+                            {
+                                using (var format = new StringFormat(StringFormat.GenericTypographic)
+                                {
+                                    Alignment = StringAlignment.Center,
+                                    LineAlignment = StringAlignment.Center,
+                                    Trimming = StringTrimming.EllipsisCharacter,
+                                    FormatFlags = StringFormatFlags.NoWrap
+                                })
+                                using (var fittedFont = FitFontToBounds(
+                                    g,
+                                    lbl.Text,
+                                    font,
+                                    new Rectangle(
+                                        (int)Math.Round((double)left),
+                                        (int)Math.Round((double)top),
+                                        lbl.Width,
+                                        lbl.Height)))
+                                {
+                                    g.DrawString(
+                                        lbl.Text,
+                                        fittedFont,
+                                        brush,
+                                        new RectangleF(left, top, ToTemplateSizeValue(lbl.Width), ToTemplateSizeValue(lbl.Height)),
+                                        format);
+                                }
+                            }
+                            else
+                            {
+                                g.DrawString(lbl.Text, font, brush, new PointF(left, top));
+                            }
                         }
                     }
                 }
                 else if (ctrl is PictureBox pic && pic.Image != null)
                 {
                     g.DrawImage(pic.Image, new Rectangle(
-                        UnscaleValue(pic.Left),
-                        UnscaleValue(pic.Top),
-                        UnscaleValue(ctrl.Width),
-                        UnscaleValue(ctrl.Height)));
+                        ToTemplateCoordinate(pic.Left),
+                        ToTemplateCoordinate(pic.Top),
+                        ToTemplateSizeValue(ctrl.Width),
+                        ToTemplateSizeValue(ctrl.Height)));
                 }
+            }
+
+            foreach (var line in lines)
+            {
+                var lineWidth = line.Thickness / zoomFactor * sourceDpi / 96f;
+                using (var pen = new Pen(Color.Black, Math.Max(0.1f, lineWidth)))
+                    g.DrawLine(pen, ToTemplatePoint(line.Start), ToTemplatePoint(line.End));
             }
         }
 
@@ -983,16 +1143,21 @@ namespace WindowsFormsApp5
 
         private float GetDesignDpi()
         {
-            return cmbPaperSize.SelectedItem?.ToString() == "Tùy chỉnh" ? dpi : 96f;
+            return cmbPaperSize.SelectedItem?.ToString() == "Tùy chỉnh" && dpi > 0 ? dpi : 96f;
         }
 
         private void AddDraggableText(Point location, string text = "{ProductName}", bool ReplaceText = false, bool bold = false, bool italic = false)
         {
+            var centerValue = string.Equals(text, "{KAWAA}", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "{KAWAB}", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "{WUTIA}", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "{WUTIB}", StringComparison.OrdinalIgnoreCase);
             var lbl = new RotatableLabel
             {
                 Text = text,
                 AutoSize = true,
-                BackColor = Color.LightYellow,
+                BackColor = Color.White,
+                TextAlign = ReplaceText && !centerValue ? ContentAlignment.TopLeft : ContentAlignment.MiddleCenter,
                 BorderStyle = BorderStyle.FixedSingle,
                 Tag = new ElementData { Type = "Label", Text = text, ReplaceText = ReplaceText, Bold = bold, Italic = italic }
             };
@@ -1185,6 +1350,7 @@ namespace WindowsFormsApp5
                     BorderStyle = sourceLabel.BorderStyle,
                     ForeColor = sourceLabel.ForeColor,
                     Padding = sourceLabel.Padding,
+                    KeepLayoutBounds = sourceLabel is RotatableLabel sourceRotatableLabel && sourceRotatableLabel.KeepLayoutBounds,
                     Tag = new ElementData
                     {
                         Type = data.Type,
@@ -1355,7 +1521,11 @@ namespace WindowsFormsApp5
         private void SetLabelOrientation(RotatableLabel label, bool vertical)
         {
             label.VerticalText = vertical;
-            if (vertical)
+            if (label.KeepLayoutBounds)
+            {
+                label.AutoSize = false;
+            }
+            else if (vertical)
             {
                 var text = (label.Text ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
                 var characterSize = TextRenderer.MeasureText("W", label.Font);
@@ -1381,15 +1551,18 @@ namespace WindowsFormsApp5
                     {
                         Type = "Label",
                         Text = lbl.Text,
-                        X = UnscaleValue(contentLocation.X),
-                        Y = UnscaleValue(contentLocation.Y),
-                        Width = UnscaleValue(lbl.Width),
-                        Height = UnscaleValue(lbl.Height),
+                        X = ToTemplateCoordinate(contentLocation.X),
+                        Y = ToTemplateCoordinate(contentLocation.Y),
+                        Width = ToTemplateSizeValue(lbl.Width),
+                        Height = ToTemplateSizeValue(lbl.Height),
                         FontSize = lbl.Font.Size / zoomFactor,
                         VerticalText = lbl is RotatableLabel rotatable && rotatable.VerticalText,
                         ReplaceText = (lbl.Tag as ElementData)?.ReplaceText ?? false,
                         Bold = lbl.Font.Bold,
-                        Italic = lbl.Font.Italic
+                        Italic = lbl.Font.Italic,
+                        BackgroundColor = lbl.BackColor.ToArgb() == Color.White.ToArgb()
+                            ? null
+                            : ColorToHex(lbl.BackColor),
                     });
                 else if (ctrl is PictureBox pic)
                 {
@@ -1399,10 +1572,10 @@ namespace WindowsFormsApp5
                         {
                             Type = data.Type,
                             Text = data.Text,
-                            X = UnscaleValue(contentLocation.X),
-                            Y = UnscaleValue(contentLocation.Y),
-                            Width = UnscaleValue(pic.Width),
-                            Height = UnscaleValue(pic.Height),
+                            X = ToTemplateCoordinate(contentLocation.X),
+                            Y = ToTemplateCoordinate(contentLocation.Y),
+                            Width = ToTemplateSizeValue(pic.Width),
+                            Height = ToTemplateSizeValue(pic.Height),
                             ImagePath = data.Type == "Image" ? data.ImagePath : null,
                             PureBarcode = data.Type == "Barcode" ? data.PureBarcode : (bool?)null,
                             ReplaceText = data.Type == "Barcode" || data.Type == "QRCode" ? data.ReplaceText : (bool?)null
@@ -1414,9 +1587,9 @@ namespace WindowsFormsApp5
                 Items = items,
                 Lines = GetUnscaledLines(),
                 PaperSize = cmbPaperSize.SelectedItem?.ToString(),
-                PaperWidth = customPaperWidth,
-                PaperHeight = customPaperHeight,
-                Dpi = dpi
+                PaperWidth = (int)Math.Round(GetPaperDimensionsInMillimeters().Width),
+                PaperHeight = (int)Math.Round(GetPaperDimensionsInMillimeters().Height),
+                Dpi = GetDesignDpi()
             };
             File.WriteAllText(filePath, JsonConvert.SerializeObject(layout, Formatting.Indented));
             MessageBox.Show("Đã lưu bố cục thành công!", "Lưu", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1444,8 +1617,20 @@ namespace WindowsFormsApp5
                 customPaperWidth = layout.PaperWidth.Value;
             if (layout.PaperHeight.HasValue)
                 customPaperHeight = layout.PaperHeight.Value;
-            if (layout.Dpi.HasValue)
-                dpi = layout.Dpi.Value;
+            var customWidthTextBoxes = Controls.Find("txtCustomWidth", true);
+            if (customWidthTextBoxes.Length > 0)
+                customWidthTextBoxes[0].Text = customPaperWidth.ToString();
+            var customHeightTextBoxes = Controls.Find("txtCustomHeight", true);
+            if (customHeightTextBoxes.Length > 0)
+                customHeightTextBoxes[0].Text = customPaperHeight.ToString();
+            var layoutDpi = layout.Dpi.GetValueOrDefault(96f);
+            if (layoutDpi <= 0)
+                layoutDpi = 96f;
+            dpi = layoutDpi;
+            var layoutScale = 96f / layoutDpi;
+            var dpiTextBoxes = Controls.Find("txtDpi", true);
+            if (dpiTextBoxes.Length > 0)
+                dpiTextBoxes[0].Text = GetDesignDpi().ToString(System.Globalization.CultureInfo.CurrentCulture);
 
             if (zoomFactor != 1f)
                 SetZoom(1f);
@@ -1458,17 +1643,22 @@ namespace WindowsFormsApp5
 
             foreach (var item in layout.Items ?? new List<LayoutItem>())
             {
-                var loc = new Point(item.X, item.Y);
+                var loc = new Point(
+                    ScaleLayoutCoordinate(item.X, layoutScale),
+                    ScaleLayoutCoordinate(item.Y, layoutScale));
                 Control ctrl;
                 switch (item.Type)
                 {
                     case "Label":
                         AddDraggableText(loc, item.Text, item.ReplaceText ?? false, item.Bold ?? false, item.Italic ?? false);
                         var lbl = designPanel.Controls[designPanel.Controls.Count - 1] as Label;
+                        if (!string.IsNullOrWhiteSpace(item.BackgroundColor))
+                            lbl.BackColor = ColorTranslator.FromHtml(item.BackgroundColor);
                         if (lbl is RotatableLabel rotatable)
                         {
                             if (item.FontSize.HasValue)
                                 rotatable.Font = new Font(rotatable.Font.FontFamily, item.FontSize.Value, GetFontStyle(item.Bold ?? false, item.Italic ?? false));
+                            rotatable.KeepLayoutBounds = true;
                             SetLabelOrientation(rotatable, item.VerticalText ?? false);
                         }
                         break;
@@ -1487,7 +1677,11 @@ namespace WindowsFormsApp5
 
                 ctrl = designPanel.Controls[designPanel.Controls.Count - 1];
                 ctrl.Location = loc;
-                ctrl.Size = new Size(item.Width, item.Height);
+                ctrl.Size = new Size(
+                    ScaleLayoutSize(item.Width, layoutScale),
+                    ScaleLayoutSize(item.Height, layoutScale));
+                if (ctrl is RotatableLabel rotatableLabel)
+                    FitJapaneseLabelInsideBounds(rotatableLabel);
 
                 if (ctrl is PictureBox pic && pic.Tag is ElementData data)
                 {
@@ -1503,7 +1697,17 @@ namespace WindowsFormsApp5
                 }
             }
             if (layout.Lines != null)
-                lines = new List<LineObject>(layout.Lines);
+            {
+                foreach (var line in layout.Lines)
+                {
+                    lines.Add(new LineObject
+                    {
+                        Start = ScalePoint(line.Start, layoutScale),
+                        End = ScalePoint(line.End, layoutScale),
+                        Thickness = Math.Max(1, (int)Math.Round(line.Thickness * layoutScale))
+                    });
+                }
+            }
             UpdateCanvasScrollSize();
             designPanel.Invalidate();
         }
@@ -1515,9 +1719,10 @@ namespace WindowsFormsApp5
             {
                 result.Add(new LineObject
                 {
-                    Start = ScalePoint(line.Start, 1f / zoomFactor),
-                    End = ScalePoint(line.End, 1f / zoomFactor),
-                    Thickness = Math.Max(1, (int)Math.Round(line.Thickness / zoomFactor))
+                    Start = ToTemplatePoint(line.Start),
+                    End = ToTemplatePoint(line.End),
+                    Thickness = Math.Max(1, (int)Math.Round(
+                        line.Thickness / zoomFactor * GetDesignDpi() / 96f))
                 });
             }
             return result;
@@ -1525,7 +1730,39 @@ namespace WindowsFormsApp5
 
         private int UnscaleValue(int value)
         {
+            return (int)Math.Round(value / zoomFactor);
+        }
+
+        private int UnscaleSizeValue(int value)
+        {
             return Math.Max(1, (int)Math.Round(value / zoomFactor));
+        }
+
+        private int ToTemplateCoordinate(int displayValue)
+        {
+            return (int)Math.Round(displayValue / zoomFactor * GetDesignDpi() / 96f);
+        }
+
+        private int ToTemplateSizeValue(int displayValue)
+        {
+            return Math.Max(1, (int)Math.Round(displayValue / zoomFactor * GetDesignDpi() / 96f));
+        }
+
+        private Point ToTemplatePoint(Point displayPoint)
+        {
+            return new Point(
+                ToTemplateCoordinate(displayPoint.X),
+                ToTemplateCoordinate(displayPoint.Y));
+        }
+
+        private static int ScaleLayoutCoordinate(int value, float scale)
+        {
+            return (int)Math.Round(value * scale);
+        }
+
+        private static int ScaleLayoutSize(int value, float scale)
+        {
+            return Math.Max(1, (int)Math.Round(value * scale));
         }
 
         private void UpdateCanvasScrollSize()
@@ -1563,7 +1800,7 @@ namespace WindowsFormsApp5
                     paperSize = new Size(MillimetersToPixels(215.9f, 96f), MillimetersToPixels(279.4f, 96f));
                     break;
                 default:
-                    paperSize = new Size(MillimetersToPixels(customPaperWidth, dpi), MillimetersToPixels(customPaperHeight, dpi));
+                    paperSize = new Size(MillimetersToPixels(customPaperWidth, 96f), MillimetersToPixels(customPaperHeight, 96f));
                     break;
             }
 
@@ -1616,23 +1853,51 @@ namespace WindowsFormsApp5
         private sealed class RotatableLabel : Label
         {
             public bool VerticalText { get; set; }
+            public bool KeepLayoutBounds { get; set; }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 if (!VerticalText)
                 {
-                    base.OnPaint(e);
+                    if (!IsJapaneseText(Text))
+                    {
+                        base.OnPaint(e);
+                        return;
+                    }
+
+                    e.Graphics.Clear(BackColor);
+                    using (var fittedFont = FitFontToBounds(e.Graphics, Text, Font, ClientRectangle))
+                    using (var format = new StringFormat(StringFormat.GenericTypographic)
+                    {
+                        Alignment = StringAlignment.Center,
+                        LineAlignment = StringAlignment.Center,
+                        Trimming = StringTrimming.EllipsisCharacter,
+                        FormatFlags = StringFormatFlags.NoWrap
+                    })
+                    using (var brush = new SolidBrush(ForeColor))
+                    {
+                        e.Graphics.DrawString(Text, fittedFont, brush, ClientRectangle, format);
+                    }
+
+                    if (BorderStyle == BorderStyle.FixedSingle)
+                        ControlPaint.DrawBorder(e.Graphics, ClientRectangle, ForeColor, ButtonBorderStyle.Solid);
+                    else if (BorderStyle == BorderStyle.Fixed3D)
+                        ControlPaint.DrawBorder3D(e.Graphics, ClientRectangle, Border3DStyle.Sunken);
                     return;
                 }
 
                 e.Graphics.Clear(BackColor);
                 var text = (Text ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+                var totalHeight = Font.Height * Math.Max(text.Length, 1);
+                var y = Math.Max(Padding.Top, (ClientSize.Height - totalHeight) / 2);
                 using (var brush = new SolidBrush(ForeColor))
                 {
-                    var y = Padding.Top;
                     foreach (var character in text)
                     {
-                        e.Graphics.DrawString(character.ToString(), Font, brush, Padding.Left, y);
+                        var characterText = character.ToString();
+                        var characterWidth = TextRenderer.MeasureText(characterText, Font).Width;
+                        var x = Math.Max(Padding.Left, (ClientSize.Width - characterWidth) / 2);
+                        e.Graphics.DrawString(characterText, Font, brush, x, y);
                         y += Font.Height;
                     }
                 }
@@ -1696,6 +1961,7 @@ namespace WindowsFormsApp5
             public bool? ReplaceText { get; set; }
             public bool? Bold { get; set; }
             public bool? Italic { get; set; }
+            public string BackgroundColor { get; set; }
             public string ImagePath { get; set; }
         }
         public class LayoutData

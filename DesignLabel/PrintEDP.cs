@@ -491,7 +491,7 @@ namespace WindowsFormsApp5
                     SELECT C.HINCD, C.SENBAN, C.MARKNO, C.SENSYU, C.SENTYO, C.SURYO, C.TABA,
                            C.TWIST1, C.TWIST2, C.TWIST3, C.TASCDA, C.TASMEIA, C.TASCDB, C.TASMEIB, C.BIKO,
                            C.NOUKI, C.KAWAA, C.KAWAB, C.GUMCDA, C.GUMCDB, C.JOINTGA, C.JOINTGB,
-                           C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB
+                           C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB, C.JUN
                     FROM TDCJSIJI C
                     WHERE " + string.Join(" OR ", structureConditions) + @"
                 ),
@@ -520,7 +520,7 @@ namespace WindowsFormsApp5
                 SELECT C.HINCD, C.SENBAN, C.MARKNO, C.SENSYU, C.SENTYO, C.SURYO, C.TABA,
                        C.TWIST1, C.TWIST2, C.TWIST3, C.TASCDA, C.TASMEIA, C.TASCDB, C.TASMEIB, C.BIKO,
                        C.NOUKI, C.KAWAA, C.KAWAB, C.GUMCDA, C.GUMCDB, C.JOINTGA, C.JOINTGB,
-                       C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB,
+                       C.INFOMEIA1, C.INFOMEIA2, C.INFOMEIB1, C.INFOMEIB2, C.WUTIA, C.WUTIB, C.JUN,
                        TA.ShelfNumber AS ShelfTerminalA, GA.ShelfNumber AS ShelfSleeveA,
                        TB.ShelfNumber AS ShelfTerminalB, GB.ShelfNumber AS ShelfSleeveB
                 FROM RequestedComponents C
@@ -908,6 +908,7 @@ namespace WindowsFormsApp5
                         .Where(value => !string.IsNullOrWhiteSpace(value))),
                 ["WUTIA"] = GetValue(component, "WUTIA"),
                 ["WUTIB"] = GetValue(component, "WUTIB"),
+                ["JUN"] = GetValue(component, "JUN"),
                 ["BIKO"] = GetValue(component, "BIKO")
             };
             return new EdpLabel(values);
@@ -1540,6 +1541,11 @@ namespace WindowsFormsApp5
                             else if (string.Equals(placeholderKey, "ShelfWire", StringComparison.OrdinalIgnoreCase))
                             {
                                 format.Alignment = StringAlignment.Center;
+                                format.LineAlignment = StringAlignment.Center;
+                            }
+                            else if (string.Equals(placeholderKey, "JUN", StringComparison.OrdinalIgnoreCase))
+                            {
+                                format.Alignment = StringAlignment.Far;
                                 format.LineAlignment = StringAlignment.Center;
                             }
 

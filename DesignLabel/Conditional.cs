@@ -38,7 +38,7 @@ namespace WindowsFormsApp5
             InitializeComponent();
             var clearCacheButton = new Button
             {
-                Text = "Clear cache all",
+                Text = "Clear wire shelf + part names",
                 Location = new Point(323, 50),
                 Size = new Size(123, 25),
                 UseVisualStyleBackColor = true
@@ -83,7 +83,7 @@ namespace WindowsFormsApp5
 
             button.Enabled = true;
             MessageBox.Show(this, "Đã xóa cache vị trí kệ dây. Dữ liệu sẽ được tra lại khi tải lot.",
-                "Clear cache all", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "Clear shelf and part name caches", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void InitializeMachineGroupTree()

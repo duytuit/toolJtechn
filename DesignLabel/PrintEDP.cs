@@ -42,6 +42,9 @@ namespace WindowsFormsApp5
         private static readonly object WireShelfCacheLock = new object();
         private static readonly Dictionary<string, (string Shelf, DateTime ExpiresAt)> WireShelfCache =
             new Dictionary<string, (string Shelf, DateTime ExpiresAt)>(StringComparer.Ordinal);
+        private static readonly object ComponentNameCacheLock = new object();
+        private static readonly Dictionary<string, (string Name, DateTime ExpiresAt)> ComponentNameCache =
+            new Dictionary<string, (string Name, DateTime ExpiresAt)>(StringComparer.Ordinal);
 
         public PrintEDP()
         {
@@ -67,6 +70,8 @@ namespace WindowsFormsApp5
         {
             lock (WireShelfCacheLock)
                 WireShelfCache.Clear();
+            lock (ComponentNameCacheLock)
+                ComponentNameCache.Clear();
         }
 
         private void InitializeLoadingProgress()
@@ -526,6 +531,7 @@ namespace WindowsFormsApp5
             progress.Report("Đang tải cấu thành và vị trí kệ...");
             var structureRows = _oracle.ExecuteDataTable(structureSql, productParameters.ToArray());
             var wireShelves = LoadWireShelves(structureRows);
+            var componentNames = LoadComponentNames(structureRows);
             var structuresByProduct = structureRows.Rows.Cast<DataRow>()
                 .GroupBy(row => GetValue(row, "HINCD"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -554,7 +560,7 @@ namespace WindowsFormsApp5
                             continue;
 
                         wireShelves.TryGetValue(GetWireShelfCode(component), out var wireShelf);
-                        _labels.Add(CreateLabel(orderRow, component, productCode, request, wireShelf));
+                        _labels.Add(CreateLabel(orderRow, component, productCode, request, wireShelf, componentNames));
                     }
                 }
             }
@@ -801,9 +807,59 @@ namespace WindowsFormsApp5
             return shelves;
         }
 
-        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, EdpRequest request,
-            string wireShelf)
+        private Dictionary<string, string> LoadComponentNames(DataTable components)
         {
+            var partCodes = components.Rows.Cast<DataRow>()
+                .SelectMany(row => new[] { GetDisplayCode(row, "TASCDA"), GetDisplayCode(row, "TASCDB"),
+                    GetDisplayCode(row, "GUMCDA"), GetDisplayCode(row, "GUMCDB") })
+                .Select(code => (code ?? string.Empty).Trim())
+                .Where(code => code.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            lock (ComponentNameCacheLock)
+            {
+                var now = DateTime.UtcNow;
+                foreach (var code in ComponentNameCache.Where(entry => entry.Value.ExpiresAt <= now)
+                    .Select(entry => entry.Key).ToList())
+                    ComponentNameCache.Remove(code);
+
+                var missingCodes = partCodes.Where(code => !ComponentNameCache.ContainsKey(code)).ToList();
+                const int batchSize = 1000;
+                for (var start = 0; start < missingCodes.Count; start += batchSize)
+                {
+                    var batch = missingCodes.Skip(start).Take(batchSize).ToList();
+                    var parameters = batch.Select((code, index) => new OracleParameter(
+                        ":part" + index, OracleDbType.Varchar2) { Value = code }).ToArray();
+                    var sql = @"
+                        SELECT TRIM(M.品目C) AS PartCode, MAX(TRIM(M.品目名3)) AS PartName
+                        FROM JTC_USER.DFW_M40M M
+                        WHERE TRIM(M.品目C) IN (" + string.Join(", ", parameters.Select(parameter => parameter.ParameterName)) + @")
+                        GROUP BY TRIM(M.品目C)";
+                    var rows = _oracle.ExecuteDataTable(sql, parameters);
+                    var foundNames = rows.Rows.Cast<DataRow>().ToDictionary(
+                        row => GetValue(row, "PartCode"), row => GetValue(row, "PartName"), StringComparer.Ordinal);
+                    var expiresAt = DateTime.UtcNow.Add(WireShelfCacheDuration);
+                    foreach (var code in batch)
+                        ComponentNameCache[code] = (foundNames.TryGetValue(code, out var name) ? name : string.Empty, expiresAt);
+                }
+
+                foreach (var code in partCodes)
+                    names[code] = ComponentNameCache[code].Name;
+            }
+
+            return names;
+        }
+
+        private static EdpLabel CreateLabel(DataRow orderRow, DataRow component, string productCode, EdpRequest request,
+            string wireShelf, Dictionary<string, string> componentNames)
+        {
+            string terminalNameA, terminalNameB, sleeveNameA, sleeveNameB;
+            componentNames.TryGetValue(GetDisplayCode(component, "TASCDA").Trim(), out terminalNameA);
+            componentNames.TryGetValue(GetDisplayCode(component, "TASCDB").Trim(), out terminalNameB);
+            componentNames.TryGetValue(GetDisplayCode(component, "GUMCDA").Trim(), out sleeveNameA);
+            componentNames.TryGetValue(GetDisplayCode(component, "GUMCDB").Trim(), out sleeveNameB);
             var orderQuantity = request.Quantity?.ToString(CultureInfo.InvariantCulture) ?? GetQrValue(orderRow, "発注数");
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -826,13 +882,17 @@ namespace WindowsFormsApp5
                 ["TWIST2"] = GetValue(component, "TWIST2"),
                 ["TWIST3"] = GetValue(component, "TWIST3"),
                 ["TASCDA"] = GetDisplayCode(component, "TASCDA"),
+                ["TASCDAName"] = terminalNameA ?? string.Empty,
                 ["TASMEIA"] = GetValue(component, "TASMEIA"),
                 ["TASCDB"] = GetDisplayCode(component, "TASCDB"),
+                ["TASCDBName"] = terminalNameB ?? string.Empty,
                 ["TASMEIB"] = GetValue(component, "TASMEIB"),
                 ["KAWAA"] = GetValue(component, "KAWAA"),
                 ["KAWAB"] = GetValue(component, "KAWAB"),
                 ["GUMCDA"] = GetDisplayCode(component, "GUMCDA"),
+                ["GUMCDAName"] = sleeveNameA ?? string.Empty,
                 ["GUMCDB"] = GetDisplayCode(component, "GUMCDB"),
+                ["GUMCDBName"] = sleeveNameB ?? string.Empty,
                 ["JOINTGA"] = GetValue(component, "JOINTGA"),
                 ["JOINTGB"] = GetValue(component, "JOINTGB"),
                 ["ShelfTerminalA"] = GetValue(component, "ShelfTerminalA"),
@@ -1283,7 +1343,7 @@ namespace WindowsFormsApp5
                     return;
                 }
 
-                const float gapMm = 4.5f;
+                const float gapMm = 5.5f;
                 var labelHeightMm = PixelsToMillimeters(GetLabelHeightPixels());
 
                 var count = page.Labels.Count;
@@ -1302,7 +1362,7 @@ namespace WindowsFormsApp5
         private string GetLayoutFitError()
         {
             const int labelsPerPage = 5;
-            const float gapMm = 4.5f;
+            const float gapMm = 5.5f;
             var pageWidthMm = GetPaperWidthMillimeters();
             var pageHeightMm = GetPaperHeightMillimeters();
             var labelWidthMm = PixelsToMillimeters(GetLabelWidthPixels());
@@ -1409,7 +1469,16 @@ namespace WindowsFormsApp5
             var height = PixelsToMillimeters(item.Height);
             var placeholderKey = item.ReplaceText == true ? GetPlaceholderKey(item.Text) : null;
             var text = placeholderKey != null ? label.Get(placeholderKey) : item.Text;
-
+            if (placeholderKey != null &&
+                (string.Equals(placeholderKey, "TASCDA", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(placeholderKey, "TASCDB", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(placeholderKey, "GUMCDA", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(placeholderKey, "GUMCDB", StringComparison.OrdinalIgnoreCase)))
+            {
+                var partName = label.Get(placeholderKey + "Name");
+                if (!string.IsNullOrWhiteSpace(partName))
+                    text = partName;
+            }
             if (string.Equals(item.Type, "Label", StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.IsNullOrWhiteSpace(item.BackgroundColor) && width > 0 && height > 0)

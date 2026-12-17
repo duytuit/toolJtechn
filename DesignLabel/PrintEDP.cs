@@ -933,7 +933,7 @@ namespace WindowsFormsApp5
                 GetQrValue(component, "GUMCDA"),
                 GetQrValue(component, "TASCDB"),
                 GetQrValue(component, "GUMCDB"),
-                string.Empty,
+                GetQrValue(component, "MARKNO"),
                 string.Empty
             });
         }

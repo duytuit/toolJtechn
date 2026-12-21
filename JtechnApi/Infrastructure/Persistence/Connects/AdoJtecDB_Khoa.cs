@@ -443,4 +443,12 @@ namespace JtechnApi.Shares.Connects
         {
         }
     }
+
+    public class AdoJtecDB_Capu : AdoSqlServerConnection
+    {
+        public AdoJtecDB_Capu(IOptions<ConnectionStrings> opt)
+            : base(opt.Value.JtecDB_Capu, nameof(ConnectionStrings.JtecDB_Capu))
+        {
+        }
+    }
 }

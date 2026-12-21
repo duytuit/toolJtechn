@@ -19,10 +19,8 @@ namespace asyncDataSoltec
     {
         string file_path = ConfigurationManager.AppSettings["path_soltec"];
 		static string Machine = System.Environment.MachineName;
-        private readonly SemaphoreSlim _syncGate = new SemaphoreSlim(1, 1);
-		private int _snapshotInProgress;
+		private int _hourlyProcessingInProgress;
 		private bool _sourcePathWarningShown;
-        private DateTime? _lastDailySyncDate;
 
         public Form1()
         {
@@ -67,27 +65,28 @@ namespace asyncDataSoltec
         private async void timer1_Tick(object sender, EventArgs e)
         {
             WarnIfSourceFileMissing();
-		    if (Interlocked.Exchange(ref _snapshotInProgress, 1) != 0)
+		    if (Interlocked.Exchange(ref _hourlyProcessingInProgress, 1) != 0)
 		        return;
 
 		    try
 		    {
 		        await Task.Run(() =>
 		        {
-		            CaptureDataSnapshot();
-		            UploadFileToServer(file_path, true);
+		            CaptureAndRotateSourceFile();
+		            ProcessPendingFiles();
 		        });
 		    }
 		    catch (Exception ex)
 		    {
 		        string sourcePath = string.IsNullOrWhiteSpace(file_path) ? "(chưa cấu hình path_soltec)" : file_path;
-		        string backupDirectory = Path.Combine(
+		        string pendingDirectory = Path.Combine(
 		            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-		            "asyncDataSoltec");
+		            "asyncDataSoltec",
+		            "pending");
 		        MessageBox.Show(
-		            "Lỗi sao lưu file dữ liệu." + Environment.NewLine +
+		            "Lỗi xử lý file dữ liệu." + Environment.NewLine +
 		            "File nguồn: " + sourcePath + Environment.NewLine +
-		            "Thư mục lưu bản sao: " + backupDirectory + Environment.NewLine +
+		            "Thư mục chờ xử lý: " + pendingDirectory + Environment.NewLine +
 		            "Chi tiết: " + ex.Message,
 		            "Đồng bộ dữ liệu",
 		            MessageBoxButtons.OK,
@@ -95,109 +94,91 @@ namespace asyncDataSoltec
 		    }
 		    finally
 		    {
-		        Interlocked.Exchange(ref _snapshotInProgress, 0);
+		        Interlocked.Exchange(ref _hourlyProcessingInProgress, 0);
 		    }
         }
 
-        private void CaptureDataSnapshot()
+        private void CaptureAndRotateSourceFile()
         {
 		    if (string.IsNullOrWhiteSpace(file_path) || !File.Exists(file_path))
 		        return;
 
-		    string dataDirectory = GetDataDirectory();
-		    string temporaryPath = Path.Combine(dataDirectory, Guid.NewGuid().ToString("N") + ".tmp");
+		    FileInfo sourceInfo = new FileInfo(file_path);
+		    sourceInfo.Refresh();
+		    if (sourceInfo.Length == 0)
+		        return;
+
+		    string pendingDirectory = Path.Combine(GetDataDirectory(), "pending");
+		    Directory.CreateDirectory(pendingDirectory);
+		    string pendingPath = Path.Combine(pendingDirectory, Guid.NewGuid().ToString("N") + ".bin");
+		    string emptySourcePath = null;
+		    bool sourceRotated = false;
 		    try
 		    {
 		        DateTime sourceLastWriteTime;
-		        if (!CopyStableFile(file_path, temporaryPath, out sourceLastWriteTime))
+		        if (!CopyStableFile(file_path, pendingPath, out sourceLastWriteTime))
 		            return;
 
-		        string baseName = sourceLastWriteTime.ToString("HH_mm_dd_MM_yyyy", CultureInfo.InvariantCulture) + "_temp";
-		        string destinationPath = Path.Combine(dataDirectory, baseName + ".bin");
-		        if (File.Exists(destinationPath) && FilesAreEqual(temporaryPath, destinationPath))
-		            return;
+		        FileInfo copiedInfo = new FileInfo(pendingPath);
+		        sourceInfo.Refresh();
+		        copiedInfo.Refresh();
+		        if (!sourceInfo.Exists ||
+		            sourceInfo.Length != copiedInfo.Length ||
+		            sourceInfo.LastWriteTimeUtc != copiedInfo.LastWriteTimeUtc ||
+		            copiedInfo.LastWriteTime != sourceLastWriteTime)
+		            throw new IOException("File nguồn đã thay đổi sau khi được sao chép; file được giữ nguyên.");
 
-		        int suffix = 1;
-		        while (File.Exists(destinationPath))
+		        File.SetLastWriteTime(pendingPath, DateTime.Now);
+
+		        string sourceDirectory = Path.GetDirectoryName(file_path);
+		        if (string.IsNullOrWhiteSpace(sourceDirectory))
+		            throw new IOException("Không xác định được thư mục file nguồn.");
+
+		        emptySourcePath = Path.Combine(sourceDirectory, Guid.NewGuid().ToString("N") + ".tmp");
+		        using (new FileStream(emptySourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
 		        {
-		            destinationPath = Path.Combine(dataDirectory, baseName + "_" + suffix + ".bin");
-		            suffix++;
 		        }
 
-		        File.Move(temporaryPath, destinationPath);
+		        File.Replace(emptySourcePath, file_path, null);
+		        emptySourcePath = null;
+		        sourceRotated = true;
 		    }
 		    finally
 		    {
-		        if (File.Exists(temporaryPath))
-		            File.Delete(temporaryPath);
+		        if (!string.IsNullOrWhiteSpace(emptySourcePath) && File.Exists(emptySourcePath))
+		            File.Delete(emptySourcePath);
+		        if (!sourceRotated && File.Exists(pendingPath))
+		            File.Delete(pendingPath);
 		    }
 		}
 
-		private void UploadLatestSnapshotToServer()
+		private void ProcessPendingFiles()
 		{
-			string latest = Directory.GetFiles(GetDataDirectory(), "*.bin", SearchOption.TopDirectoryOnly)
-				.OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-			if (!string.IsNullOrEmpty(latest)) UploadFileToServer(latest);
+			string pendingDirectory = Path.Combine(GetDataDirectory(), "pending");
+			Directory.CreateDirectory(pendingDirectory);
+
+			foreach (string file in Directory.GetFiles(pendingDirectory, "*.bin", SearchOption.TopDirectoryOnly)
+				.OrderBy(File.GetLastWriteTimeUtc))
+			{
+				string datFile = Path.ChangeExtension(file, ".dat");
+				try
+				{
+					ConvertBinToDat(file, datFile);
+					File.SetLastWriteTime(datFile, File.GetLastWriteTime(file));
+					LoadDat(datFile, true);
+					if (!UploadFileToServer(datFile))
+						throw new IOException("Không thể tải file lên server: " + datFile);
+				}
+				finally
+				{
+					if (File.Exists(datFile))
+						File.Delete(datFile);
+				}
+
+				File.Delete(file);
+			}
 		}
 
-		private static bool FilesAreEqual(string firstPath, string secondPath)
-		{
-		    FileInfo firstInfo = new FileInfo(firstPath);
-		    FileInfo secondInfo = new FileInfo(secondPath);
-		    if (firstInfo.Length != secondInfo.Length)
-		        return false;
-
-		    using (FileStream first = File.OpenRead(firstPath))
-		    using (FileStream second = File.OpenRead(secondPath))
-		    {
-		        byte[] firstBuffer = new byte[81920];
-		        byte[] secondBuffer = new byte[81920];
-		        int firstRead;
-		        while ((firstRead = first.Read(firstBuffer, 0, firstBuffer.Length)) > 0)
-		        {
-		            int secondRead = second.Read(secondBuffer, 0, secondBuffer.Length);
-		            if (firstRead != secondRead || !firstBuffer.Take(firstRead).SequenceEqual(secondBuffer.Take(secondRead)))
-		                return false;
-		        }
-
-		        return second.ReadByte() == -1;
-		    }
-		}
-
-		private async void timer2_Tick(object sender, EventArgs e)
-        {
-			DateTime currentDateTime = DateTime.Now;
-		    if (
-		        (_lastDailySyncDate.HasValue && _lastDailySyncDate.Value.Date == currentDateTime.Date) ||
-		        !_syncGate.Wait(0))
-		        return;
-
-		    try
-            {
-		        await Task.Run(() => SyncPendingServerFiles());
-		        _lastDailySyncDate = currentDateTime.Date;
-
-		        DateTime cutoffDateTime = currentDateTime.AddDays(-7);
-		        string archiveDirectory = Path.Combine(GetDataDirectory(), "complete");
-		        if (Directory.Exists(archiveDirectory))
-		        {
-		            foreach (string file in Directory.GetFiles(archiveDirectory, "*.bin"))
-		            {
-		                if (File.GetLastWriteTime(file) < cutoffDateTime)
-		                    File.Delete(file);
-		            }
-		        }
-		    }
-		    catch (Exception ex)
-		    {
-		        MessageBox.Show("Lỗi đồng bộ dữ liệu: " + ex.Message, "Đồng bộ dữ liệu", MessageBoxButtons.OK, MessageBoxIcon.Error);
-		    }
-		    finally
-		    {
-		        _syncGate.Release();
-		    }
-
-		}
 		private void asyncData()
 		{
 			// xử lý đồng bộ
@@ -213,8 +194,6 @@ namespace asyncDataSoltec
 			List<Record_st> records = new List<Record_st>();
 			List<string> parsedFiles = new List<string>();
 			List<string> failures = new List<string>();
-			string folderPath_bin_complete = Path.Combine(folderPath, "complete");
-			Directory.CreateDirectory(folderPath_bin_complete);
 			DataAccess ac = new DataAccess();
 			foreach (string file in files)
 			{
@@ -357,7 +336,7 @@ namespace asyncDataSoltec
 			}
 
 			foreach (string parsedFile in parsedFiles)
-				ArchiveFile(parsedFile, folderPath_bin_complete);
+				File.Delete(parsedFile);
 
 			if (failures.Count > 0)
 				throw new IOException("Một số file chưa đồng bộ thành công:" + Environment.NewLine + string.Join(Environment.NewLine, failures));
@@ -453,32 +432,6 @@ VALUES
             return true;
         }
 
-        private static void ArchiveFile(string file, string archiveDirectory)
-        {
-            string fileName = Path.GetFileNameWithoutExtension(file);
-            string extension = Path.GetExtension(file);
-            string destination = Path.Combine(archiveDirectory, fileName + extension);
-            int suffix = 1;
-
-            while (File.Exists(destination))
-            {
-                if (FilesAreEqual(file, destination))
-                    return;
-
-                destination = Path.Combine(archiveDirectory, fileName + "_" + suffix + extension);
-                suffix++;
-            }
-
-            try
-            {
-                File.Move(file, destination);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                File.Copy(file, destination, false);
-            }
-        }
-
         private static bool CopyStableFile(string sourcePath, string destinationPath, out DateTime sourceLastWriteTime)
         {
             FileInfo sourceInfo = new FileInfo(sourcePath);
@@ -498,36 +451,6 @@ VALUES
 
             return true;
         }
-
-        private void UploadPendingFileToServer()
-        {
-			SyncPendingServerFiles();
-        }
-
-		private void SyncPendingServerFiles()
-		{
-			string serverRoot = @"\\192.168.207.6\jtecdata\SYSTEM-JTECTOPICS\30. Data Transfer\10.Soltec Data";
-			if (!Directory.Exists(serverRoot))
-				throw new IOException("Không truy cập được thư mục dữ liệu server: " + serverRoot);
-			string machineFolder = Path.Combine(serverRoot, Machine);
-			if (!Directory.Exists(machineFolder)) return;
-			string latestDayFolder = Directory.GetDirectories(machineFolder)
-				.Select(path => new { Path = path, Name = Path.GetFileName(path) })
-				.Select(item =>
-				{
-					DateTime day;
-					return DateTime.TryParseExact(item.Name, "ddMMyy", CultureInfo.InvariantCulture,
-						DateTimeStyles.None, out day) ? new { item.Path, Day = day.Date } : null;
-				})
-				.Where(item => item != null)
-				.OrderByDescending(item => item.Day)
-				.Select(item => item.Path)
-				.FirstOrDefault();
-			if (latestDayFolder == null) return;
-			foreach (string file in Directory.GetFiles(latestDayFolder, "*.dat", SearchOption.TopDirectoryOnly)
-				.OrderBy(File.GetLastWriteTimeUtc))
-				LoadDatToHistory(file);
-		}
 
         private bool UploadFileToServer(string sourcePath, bool deleteSourceAfterUpload = false)
         {
@@ -847,8 +770,7 @@ VALUES
 		{
 			LoadDat(path, false);
 		}
-		private static void LoadDatToHistory(string path) { LoadDat(path, true); }
-		private static void LoadDat(string path, bool history)
+		private static void LoadDat(string path, bool updateHistory)
 		{
 				List<Record_st> records = new List<Record_st>();
 				using (FileStream fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -957,7 +879,13 @@ VALUES
 				DataAccess dataAccess = new DataAccess();
 				dataAccess.ExecuteTransaction((connection, transaction) =>
 				{
-					if (!history) using (SqlCommand command = new SqlCommand(
+					if (updateHistory)
+					{
+						foreach (Record_st record in records)
+							UpsertRecord(connection, transaction, "[STOCKMANAGEMENT].[dbo].[ReportSeltec_DAP]", record, syncDate);
+					}
+
+					using (SqlCommand command = new SqlCommand(
 						"DELETE FROM [STOCKMANAGEMENT].[dbo].[temp_report_seltec_dap] WHERE machine = @machine",
 						connection,
 						transaction))
@@ -968,45 +896,11 @@ VALUES
 
 					foreach (Record_st record in records)
 					{
-						if (history) UpsertRecord(connection, transaction, "[STOCKMANAGEMENT].[dbo].[ReportSeltec_DAP]", record, syncDate);
-						else InsertRecord(connection, transaction, record, syncDate);
+						InsertRecord(connection, transaction, record, syncDate);
 					}
 				});
 		}
 
-        private async void timer3_Tick(object sender, EventArgs e)
-        {
-            WarnIfSourceFileMissing();
-            if (!_syncGate.Wait(0))
-                return;
-
-            string temporaryPath = null;
-            try
-            {
-                string latest = Directory.GetFiles(GetDataDirectory(), "*.bin", SearchOption.TopDirectoryOnly)
-                    .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-                if (string.IsNullOrEmpty(latest)) return;
-                temporaryPath = null;
-
-                await Task.Run(() => loadDat(latest));
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Lỗi đồng bộ dữ liệu tạm: " + ex.Message, "Đồng bộ dữ liệu", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(temporaryPath) && File.Exists(temporaryPath))
-                        File.Delete(temporaryPath);
-                }
-                finally
-                {
-                    _syncGate.Release();
-                }
-            }
-        }
 		private DateTime GetDateByFileName(string file_path)
 		{
 			string fileName = Path.GetFileName(file_path);
@@ -1112,19 +1006,9 @@ VALUES
             }
         }
 
-        private async void Form1_Load(object sender, EventArgs e)
+        private void Form1_Load(object sender, EventArgs e)
         {
 			checkUpdate();
-            WarnIfSourceFileMissing();
-            try
-            {
-				await Task.Run(() => SyncPendingServerFiles());
-                _lastDailySyncDate = DateTime.Today;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Lỗi gửi file dữ liệu lên server: " + ex.Message, "Đồng bộ dữ liệu", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
 		}
     }
 }

@@ -27,6 +27,7 @@ namespace JtechnApi.Configuration
             services.Configure<ConnectionStrings>(configuration.GetSection("ConnectionStrings"));
             services.AddScoped<AdoJtecDB_Khoa>();
             services.AddScoped<AdoJtecDB_KhoaB>();
+            services.AddScoped<AdoJtecDB_Capu>();
             if (string.IsNullOrWhiteSpace(con.JtecDB_Default))
             {
                 throw new System.InvalidOperationException(

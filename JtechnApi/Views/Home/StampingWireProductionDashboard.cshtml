@@ -78,7 +78,7 @@
             const productionStartMinute = 6 * 60;
             const machinePrefix = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(machinePrefix));
             const isStampingArea = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(isStampingArea));
-            const state = { rows: [], midDayTargetRows: [], endOfDayTargetRows: [], columns: [], stampingActual: null, totalRows: 0, truncated: false, pageIndex: 0, autoNextTimer: null, autoNextEnabled: true };
+            const state = { rows: [], midDayTargetRows: [], endOfDayTargetRows: [], columns: [], stampingTarget: null, stampingActual: null, totalRows: 0, truncated: false, pageIndex: 0, autoNextTimer: null, autoNextEnabled: true };
             const $ = (selector) => document.querySelector(selector);
             const applyTheme = (theme) => {
                 document.documentElement.setAttribute('data-theme', theme);
@@ -353,7 +353,9 @@
                 const totalActual = isStampingArea && state.stampingActual != null
                     ? state.stampingActual
                     : records.reduce((sum, item) => sum + (item.actual ?? 0), 0);
-                const totalTarget = totalEndOfDayTarget(records);
+                const totalTarget = isStampingArea && state.stampingTarget != null
+                    ? state.stampingTarget
+                    : totalEndOfDayTarget(records);
                 const now = new Date();
                 const isMidDayTarget = now.getHours() * 60 + now.getMinutes() < 13 * 60 + 30;
                 const achieved = records.filter((item) => item.status === 'achieved').length;
@@ -402,12 +404,15 @@
                         }
                         const stampingActualData = await stampingActualResponse.json();
                         const stampingActual = Number(stampingActualData.totalActual ?? stampingActualData.TotalActual);
-                        if (!Number.isFinite(stampingActual)) {
-                            throw new Error('Dữ liệu tổng sản lượng Dập không hợp lệ.');
+                        const stampingTarget = Number(stampingActualData.totalTarget ?? stampingActualData.TotalTarget);
+                        if (!Number.isFinite(stampingActual) || !Number.isFinite(stampingTarget)) {
+                            throw new Error('Dữ liệu tổng mục tiêu hoặc sản lượng Dập không hợp lệ.');
                         }
                         state.stampingActual = stampingActual;
+                        state.stampingTarget = stampingTarget;
                     } else {
                         state.stampingActual = null;
+                        state.stampingTarget = null;
                     }
                     state.rows = data.rows ?? data.Rows ?? [];
                     state.midDayTargetRows = data.midDayTargetRows ?? data.MidDayTargetRows ?? [];

@@ -89,7 +89,8 @@ namespace Vudaco.ContractFiles.Repositories
                         f.quantity,
                         p.abbreviation,
                         d.name AS storage_name,
-                        f.note
+                        f.note,
+                        f.sales
                     FROM file_infos f 
                     LEFT JOIN partner_details p_detail 
                             ON p_detail.id = f.customer_detail_id

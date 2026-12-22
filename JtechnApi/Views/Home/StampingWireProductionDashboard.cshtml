@@ -3,6 +3,7 @@
     var areaName = ViewData["AreaName"] as string ?? "Bên Dập";
     var machinePrefix = ViewData["MachinePrefix"] as string ?? "MT-D";
     var isStampingArea = selectedArea == "dap";
+    var isJoiningArea = selectedArea == "noi";
     var japaneseAreaName = selectedArea switch
     {
         "dap" => "圧着工程",
@@ -78,7 +79,8 @@
             const productionStartMinute = 6 * 60;
             const machinePrefix = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(machinePrefix));
             const isStampingArea = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(isStampingArea));
-            const state = { rows: [], midDayTargetRows: [], endOfDayTargetRows: [], columns: [], stampingTarget: null, stampingActual: null, totalRows: 0, truncated: false, pageIndex: 0, autoNextTimer: null, autoNextEnabled: true };
+            const isJoiningArea = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(isJoiningArea));
+            const state = { rows: [], midDayTargetRows: [], endOfDayTargetRows: [], columns: [], stampingActual: null, joiningActual: null, totalRows: 0, truncated: false, pageIndex: 0, autoNextTimer: null, autoNextEnabled: true };
             const $ = (selector) => document.querySelector(selector);
             const applyTheme = (theme) => {
                 document.documentElement.setAttribute('data-theme', theme);
@@ -352,10 +354,10 @@
                 const records = filteredRows();
                 const totalActual = isStampingArea && state.stampingActual != null
                     ? state.stampingActual
-                    : records.reduce((sum, item) => sum + (item.actual ?? 0), 0);
-                const totalTarget = isStampingArea && state.stampingTarget != null
-                    ? state.stampingTarget
-                    : totalEndOfDayTarget(records);
+                    : isJoiningArea && state.joiningActual != null
+                        ? state.joiningActual
+                        : records.reduce((sum, item) => sum + (item.actual ?? 0), 0);
+                const totalTarget = totalEndOfDayTarget(records);
                 const now = new Date();
                 const isMidDayTarget = now.getHours() * 60 + now.getMinutes() < 13 * 60 + 30;
                 const achieved = records.filter((item) => item.status === 'achieved').length;
@@ -404,15 +406,28 @@
                         }
                         const stampingActualData = await stampingActualResponse.json();
                         const stampingActual = Number(stampingActualData.totalActual ?? stampingActualData.TotalActual);
-                        const stampingTarget = Number(stampingActualData.totalTarget ?? stampingActualData.TotalTarget);
-                        if (!Number.isFinite(stampingActual) || !Number.isFinite(stampingTarget)) {
-                            throw new Error('Dữ liệu tổng mục tiêu hoặc sản lượng Dập không hợp lệ.');
+                        if (!Number.isFinite(stampingActual)) {
+                            throw new Error('Dữ liệu tổng sản lượng Dập không hợp lệ.');
                         }
                         state.stampingActual = stampingActual;
-                        state.stampingTarget = stampingTarget;
                     } else {
                         state.stampingActual = null;
-                        state.stampingTarget = null;
+                    }
+                    if (isJoiningArea) {
+                        const joiningProductionResponse = await fetch('/api/stamping-wire-production/joining-production', {
+                            headers: { Accept: 'application/json' }
+                        });
+                        if (!joiningProductionResponse.ok) {
+                            throw new Error(`Lỗi tải sản lượng Nối (${joiningProductionResponse.status})`);
+                        }
+                        const joiningProductionData = await joiningProductionResponse.json();
+                        const joiningActual = Number(joiningProductionData.totalActual ?? joiningProductionData.TotalActual);
+                        if (!Number.isFinite(joiningActual)) {
+                            throw new Error('Dữ liệu sản lượng Nối không hợp lệ.');
+                        }
+                        state.joiningActual = joiningActual;
+                    } else {
+                        state.joiningActual = null;
                     }
                     state.rows = data.rows ?? data.Rows ?? [];
                     state.midDayTargetRows = data.midDayTargetRows ?? data.MidDayTargetRows ?? [];

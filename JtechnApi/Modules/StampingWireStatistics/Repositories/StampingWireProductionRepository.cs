@@ -16,7 +16,50 @@ namespace JtechnApi.Modules.StampingWireStatistics.Repositories
             _capuDatabase = capuDatabase;
         }
 
-        public (decimal Target, decimal Actual) GetStampingProductionForToday()
+        public decimal GetStampingActualForToday()
+        {
+            const string sql = @"
+DECLARE @WorkDate DATE = CONVERT(DATE, GETDATE());
+
+SELECT
+    ISNULL(b1.QtySingle, 0)
+        + (ISNULL(b2.QtyDouble, 0) * 2)
+        + ISNULL(b3.QtyDouble, 0) AS TotalActual
+FROM
+(
+    SELECT SUM(QtyInput) AS QtySingle
+    FROM [SmartManagement].[dbo].[Control_ProgramStamping_Status]
+    WHERE TimeInput >= @WorkDate
+      AND TimeInput < DATEADD(DAY, 1, @WorkDate)
+      AND HeadTanshiCompare <> '2D'
+      AND IDDouble IS NULL
+) AS b1
+CROSS JOIN
+(
+    SELECT SUM(QtyInput) AS QtyDouble
+    FROM [SmartManagement].[dbo].[Control_ProgramStamping_Status]
+    WHERE TimeInput >= @WorkDate
+      AND TimeInput < DATEADD(DAY, 1, @WorkDate)
+      AND HeadTanshiCompare = '2D'
+) AS b2
+CROSS JOIN
+(
+    SELECT SUM(QtyInput) AS QtyDouble
+    FROM [SmartManagement].[dbo].[Control_ProgramStamping_Status_Double]
+    WHERE TimeInput >= @WorkDate
+      AND TimeInput < DATEADD(DAY, 1, @WorkDate)
+) AS b3;";
+
+            var result = _database.LoadTable(sql);
+            if (result.Rows.Count == 0)
+            {
+                throw new InvalidOperationException("Không có kết quả sản lượng Dập trong ngày hiện tại.");
+            }
+
+            return Convert.ToDecimal(result.Rows[0]["TotalActual"]);
+        }
+
+        public decimal GetJoiningActualForToday()
         {
             const string sql = @"
 DECLARE @TuNgay DATE = CONVERT(DATE, GETDATE());
@@ -76,19 +119,17 @@ tb4 AS (
           AND d.[Trangthai] = b.[TENBO]
     GROUP BY d.[ngaylam]
 )
-SELECT tb3.[Mục tiêu], tb3.[Sản lượng]
+SELECT tb3.[Sản lượng]
 FROM tb3
 INNER JOIN tb4 ON tb3.[Ngày] = tb4.[ngaylam];";
 
             var result = _capuDatabase.LoadTable(sql);
             if (result.Rows.Count == 0)
             {
-                throw new InvalidOperationException("Không có dữ liệu mục tiêu và sản lượng trong JtecDB_Capu cho ngày hiện tại.");
+                throw new InvalidOperationException("Không có dữ liệu sản lượng Nối trong JtecDB_Capu cho ngày hiện tại.");
             }
 
-            return (
-                Convert.ToDecimal(result.Rows[0]["Mục tiêu"]),
-                Convert.ToDecimal(result.Rows[0]["Sản lượng"]));
+            return Convert.ToDecimal(result.Rows[0]["Sản lượng"]);
         }
 
         public object GetSnapshot()

@@ -40,6 +40,7 @@ namespace CatDapNuAdam
             this.timer2 = new System.Windows.Forms.Timer(this.components);
             this.timer3 = new System.Windows.Forms.Timer(this.components);
             this.timer4 = new System.Windows.Forms.Timer(this.components);
+            this.timer5 = new System.Windows.Forms.Timer(this.components);
             this.LblDevice = new System.Windows.Forms.Label();
             this.CmbDevice = new System.Windows.Forms.ComboBox();
             this.LblConnection = new System.Windows.Forms.Label();
@@ -114,6 +115,11 @@ namespace CatDapNuAdam
             this.timer4.Interval = 5000;
             this.timer4.Tick += new System.EventHandler(this.timer4_Tick);
             // 
+            // timer5
+            // 
+            this.timer5.Interval = DeviceReconnectInterval;
+            this.timer5.Tick += new System.EventHandler(this.timer5_Tick);
+            // 
             // LblDevice
             // 
             this.LblDevice.AutoSize = true;
@@ -178,6 +184,7 @@ namespace CatDapNuAdam
         private System.Windows.Forms.Button BtnOrder;
         private System.Windows.Forms.Timer timer3;
         private System.Windows.Forms.Timer timer4;
+        private System.Windows.Forms.Timer timer5;
         public System.Windows.Forms.Timer timer2;
         private System.Windows.Forms.Label LblDevice;
         private System.Windows.Forms.ComboBox CmbDevice;

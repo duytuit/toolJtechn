@@ -24,6 +24,7 @@ namespace CatDapNuAdam
         private string activePort = "";
         private DeviceType? activeDevice;
         private string Machine = Environment.MachineName;
+        private const int DeviceReconnectInterval = 15 * 60 * 1000;
         Thread thrOrder, thrCheckrealtime;
         bool checkthOrder = false;
         bool checkthCheckrealtime = false;
@@ -126,6 +127,7 @@ namespace CatDapNuAdam
         {
             isFormLoaded = true;
             ConnectSelectedDevice();
+            timer5.Start();
         }
 
         private void ConnectSelectedDevice()
@@ -159,6 +161,39 @@ namespace CatDapNuAdam
                 tt = 1;
             }
             BtnOrder.Enabled = isConnectCom;
+        }
+
+        private bool ProbeSelectedDevice()
+        {
+            if (!isConnectCom)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (activeDevice == DeviceType.Adam)
+                {
+                    return adamCom != null && adamCom.IsOpen &&
+                        adamCom.DigitalInput(1).GetValues(
+                            m_iDITotal, m_iDOTotal, out bDI, out bDO);
+                }
+
+                if (activeDevice == DeviceType.NuDam)
+                {
+                    System.Collections.BitArray inputs =
+                        new System.Collections.BitArray(16, false);
+                    string result = modbusrtu.Instance().FC01(1, 32, 10, ref inputs);
+                    return string.Equals(
+                        result, "Read successful", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogError("Lỗi kiểm tra kết nối " + GetSelectedDevice() + ": " + ex.Message);
+            }
+
+            return false;
         }
 
         private void FrmReadFile_Load(object sender, EventArgs e)
@@ -635,12 +670,52 @@ namespace CatDapNuAdam
             }
         }
 
+        private void timer5_Tick(object sender, EventArgs e)
+        {
+            if (ProbeSelectedDevice())
+            {
+                return;
+            }
+
+            string deviceName = GetSelectedDevice().ToString();
+            LogError(deviceName + " không phản hồi kiểm tra kết nối; đang thử kết nối lại.");
+            LblConnection.Text = "Mất kết nối " + deviceName + ", đang thử kết nối lại...";
+
+            try
+            {
+                ConnectSelectedDevice();
+            }
+            catch (Exception ex)
+            {
+                isConnectCom = false;
+                BtnOrder.Enabled = false;
+                LblConnection.Text = "Không kết nối được " + deviceName + "; sẽ thử lại sau 15 phút.";
+                LogError("Lỗi kết nối lại " + deviceName + ": " + ex.Message);
+            }
+
+            if (isConnectCom)
+            {
+                ProgramCalculatorCut.ShowBalloonTip(
+                    5000, "Đã kết nối thiết bị",
+                    deviceName + " đã kết nối lại qua " + activePort + ".",
+                    ToolTipIcon.Info);
+            }
+            else
+            {
+                ProgramCalculatorCut.ShowBalloonTip(
+                    5000, "Mất kết nối thiết bị",
+                    deviceName + " chưa phản hồi. Sẽ thử lại sau 15 phút.",
+                    ToolTipIcon.Error);
+            }
+        }
+
         private void FrmAutoCheckRealTime_FormClosing(object sender, FormClosingEventArgs e)
         {
             timer1.Stop();
             timer2.Stop();
             timer3.Stop();
             timer4.Stop();
+            timer5.Stop();
             DisconnectDevice();
         }
         //void OrderTH()

@@ -45,8 +45,13 @@ namespace JtechnApi.Modules.StampingWireStatistics.Controllers
         [HttpGet("/api/stamping-wire-production/stamping-actual")]
         public IActionResult StampingActual()
         {
-            var production = _repository.GetStampingProductionForToday();
-            return Ok(new { TotalTarget = production.Target, TotalActual = production.Actual });
+            return Ok(new { TotalActual = _repository.GetStampingActualForToday() });
+        }
+
+        [HttpGet("/api/stamping-wire-production/joining-production")]
+        public IActionResult JoiningProduction()
+        {
+            return Ok(new { TotalActual = _repository.GetJoiningActualForToday() });
         }
 
         private IActionResult Dashboard(string area, string areaName, string machinePrefix)

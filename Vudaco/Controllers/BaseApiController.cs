@@ -9,6 +9,7 @@ namespace Vudaco.Controllers
         {
             return new ObjectResult(new ApiResponse<T>(status, message, data));
         }
+        // GET: api/<BaseApiController>
     }
     public class ApiResponse<T>
     {

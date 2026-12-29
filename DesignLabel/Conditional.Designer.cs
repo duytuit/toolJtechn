@@ -54,9 +54,12 @@ namespace WindowsFormsApp5
             this.richTextBox4 = new System.Windows.Forms.RichTextBox();
             this.groupBox1 = new System.Windows.Forms.GroupBox();
             this.numericUpDown1 = new System.Windows.Forms.NumericUpDown();
+            this.minimumBundleQuantityInput = new System.Windows.Forms.NumericUpDown();
+            this.minimumBundleQuantityLabel = new System.Windows.Forms.Label();
             this.maxOrderQuantityInput = new System.Windows.Forms.NumericUpDown();
             this.maxOrderQuantityLabel = new System.Windows.Forms.Label();
             this.label6 = new System.Windows.Forms.Label();
+            this.quantityThresholdWarningLabel = new System.Windows.Forms.Label();
             this.phantach2nhom = new System.Windows.Forms.CheckBox();
             this.tableLayoutPanel1.SuspendLayout();
             this.panel2.SuspendLayout();
@@ -67,6 +70,7 @@ namespace WindowsFormsApp5
             this.groupBox3.SuspendLayout();
             this.groupBox1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numericUpDown1)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.minimumBundleQuantityInput)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.maxOrderQuantityInput)).BeginInit();
             this.SuspendLayout();
             // 
@@ -320,14 +324,17 @@ namespace WindowsFormsApp5
             this.groupBox1.Controls.Add(this.phantach2nhom);
             this.groupBox1.Controls.Add(this.maxOrderQuantityInput);
             this.groupBox1.Controls.Add(this.maxOrderQuantityLabel);
+            this.groupBox1.Controls.Add(this.minimumBundleQuantityInput);
+            this.groupBox1.Controls.Add(this.minimumBundleQuantityLabel);
             this.groupBox1.Controls.Add(this.numericUpDown1);
             this.groupBox1.Controls.Add(this.label6);
+            this.groupBox1.Controls.Add(this.quantityThresholdWarningLabel);
             this.groupBox1.Location = new System.Drawing.Point(3, 9);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(472, 89);
+            this.groupBox1.Size = new System.Drawing.Size(472, 116);
             this.groupBox1.TabIndex = 13;
             this.groupBox1.TabStop = false;
-            this.groupBox1.Text = "Thiết lập lọc số lượng EDP cho máy tự động";
+            this.groupBox1.Text = "Thiết lập ngưỡng máy và quy tắc chia bó";
             // 
             // numericUpDown1
             // 
@@ -335,15 +342,31 @@ namespace WindowsFormsApp5
             this.numericUpDown1.Name = "numericUpDown1";
             this.numericUpDown1.Size = new System.Drawing.Size(120, 20);
             this.numericUpDown1.TabIndex = 13;
-            this.numericUpDown1.Value = new decimal(new int[] {
-            7,
-            0,
-            0,
-            0});
+            this.numericUpDown1.Minimum = 0;
+            this.numericUpDown1.Maximum = int.MaxValue;
+            this.numericUpDown1.Value = 7;
+            //
+            // minimumBundleQuantityInput
+            //
+            this.minimumBundleQuantityInput.Location = new System.Drawing.Point(162, 53);
+            this.minimumBundleQuantityInput.Minimum = 1;
+            this.minimumBundleQuantityInput.Maximum = int.MaxValue;
+            this.minimumBundleQuantityInput.Name = "minimumBundleQuantityInput";
+            this.minimumBundleQuantityInput.Size = new System.Drawing.Size(120, 20);
+            this.minimumBundleQuantityInput.TabIndex = 16;
+            this.minimumBundleQuantityInput.Value = 12;
+            //
+            // minimumBundleQuantityLabel
+            //
+            this.minimumBundleQuantityLabel.AutoSize = true;
+            this.minimumBundleQuantityLabel.Location = new System.Drawing.Point(22, 55);
+            this.minimumBundleQuantityLabel.Name = "minimumBundleQuantityLabel";
+            this.minimumBundleQuantityLabel.TabIndex = 15;
+            this.minimumBundleQuantityLabel.Text = "Số lượng tối thiểu mỗi bó";
             // 
             // maxOrderQuantityInput
             //
-            this.maxOrderQuantityInput.Location = new System.Drawing.Point(162, 53);
+            this.maxOrderQuantityInput.Location = new System.Drawing.Point(162, 80);
             this.maxOrderQuantityInput.Minimum = 1;
             this.maxOrderQuantityInput.Maximum = int.MaxValue;
             this.maxOrderQuantityInput.Name = "maxOrderQuantityInput";
@@ -354,10 +377,10 @@ namespace WindowsFormsApp5
             // maxOrderQuantityLabel
             //
             this.maxOrderQuantityLabel.AutoSize = true;
-            this.maxOrderQuantityLabel.Location = new System.Drawing.Point(22, 55);
+            this.maxOrderQuantityLabel.Location = new System.Drawing.Point(22, 82);
             this.maxOrderQuantityLabel.Name = "maxOrderQuantityLabel";
             this.maxOrderQuantityLabel.TabIndex = 14;
-            this.maxOrderQuantityLabel.Text = "Số lượng tối đa mỗi tem";
+            this.maxOrderQuantityLabel.Text = "Số lượng tối đa mỗi bó";
             //
             // label6
             // 
@@ -366,7 +389,16 @@ namespace WindowsFormsApp5
             this.label6.Name = "label6";
             this.label6.Size = new System.Drawing.Size(134, 13);
             this.label6.TabIndex = 12;
-            this.label6.Text = "lấy EDP cho máy tự động: ";
+            this.label6.Text = "Ngưỡng máy tự động";
+            //
+            // quantityThresholdWarningLabel
+            //
+            this.quantityThresholdWarningLabel.ForeColor = System.Drawing.Color.DarkRed;
+            this.quantityThresholdWarningLabel.Location = new System.Drawing.Point(290, 79);
+            this.quantityThresholdWarningLabel.Name = "quantityThresholdWarningLabel";
+            this.quantityThresholdWarningLabel.Size = new System.Drawing.Size(175, 34);
+            this.quantityThresholdWarningLabel.TabIndex = 17;
+            this.quantityThresholdWarningLabel.Visible = false;
             // 
             // phantach2nhom
             // 
@@ -398,6 +430,7 @@ namespace WindowsFormsApp5
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numericUpDown1)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.minimumBundleQuantityInput)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.maxOrderQuantityInput)).EndInit();
             this.ResumeLayout(false);
 
@@ -430,7 +463,10 @@ namespace WindowsFormsApp5
         private System.Windows.Forms.RichTextBox richTextBox4;
         private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.Label label6;
+        private System.Windows.Forms.Label quantityThresholdWarningLabel;
         private System.Windows.Forms.NumericUpDown numericUpDown1;
+        private System.Windows.Forms.NumericUpDown minimumBundleQuantityInput;
+        private System.Windows.Forms.Label minimumBundleQuantityLabel;
         private System.Windows.Forms.NumericUpDown maxOrderQuantityInput;
         private System.Windows.Forms.Label maxOrderQuantityLabel;
         private System.Windows.Forms.CheckBox phantach2nhom;

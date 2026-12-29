@@ -29,6 +29,8 @@ namespace asyncDataSoltec
             this.Location = new Point(workingArea.Right - Size.Width, workingArea.Bottom - Size.Height);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
 			this.WindowState = FormWindowState.Minimized;
+            this.ShowInTaskbar = false;
+            this.notifyIcon1.Text = "asyncDataSoltec - đang chạy";
 		}
 
         private string GetDataDirectory()
@@ -64,38 +66,43 @@ namespace asyncDataSoltec
 
         private async void timer1_Tick(object sender, EventArgs e)
         {
-            WarnIfSourceFileMissing();
-		    if (Interlocked.Exchange(ref _hourlyProcessingInProgress, 1) != 0)
-		        return;
+            await RunProcessingAsync();
+        }
 
-		    try
-		    {
-		        await Task.Run(() =>
-		        {
-		            CaptureAndRotateSourceFile();
-		            ProcessPendingFiles();
-		        });
-		    }
-		    catch (Exception ex)
-		    {
-		        string sourcePath = string.IsNullOrWhiteSpace(file_path) ? "(chưa cấu hình path_soltec)" : file_path;
-		        string pendingDirectory = Path.Combine(
-		            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-		            "asyncDataSoltec",
-		            "pending");
-		        MessageBox.Show(
-		            "Lỗi xử lý file dữ liệu." + Environment.NewLine +
-		            "File nguồn: " + sourcePath + Environment.NewLine +
-		            "Thư mục chờ xử lý: " + pendingDirectory + Environment.NewLine +
-		            "Chi tiết: " + ex.Message,
-		            "Đồng bộ dữ liệu",
-		            MessageBoxButtons.OK,
-		            MessageBoxIcon.Error);
-		    }
-		    finally
-		    {
-		        Interlocked.Exchange(ref _hourlyProcessingInProgress, 0);
-		    }
+        private async Task RunProcessingAsync()
+        {
+            WarnIfSourceFileMissing();
+            if (Interlocked.Exchange(ref _hourlyProcessingInProgress, 1) != 0)
+                return;
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    CaptureAndRotateSourceFile();
+                    ProcessPendingFiles();
+                });
+            }
+            catch (Exception ex)
+            {
+                string sourcePath = string.IsNullOrWhiteSpace(file_path) ? "(chưa cấu hình path_soltec)" : file_path;
+                string pendingDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "asyncDataSoltec",
+                    "pending");
+                MessageBox.Show(
+                    "Lỗi xử lý file dữ liệu." + Environment.NewLine +
+                    "File nguồn: " + sourcePath + Environment.NewLine +
+                    "Thư mục chờ xử lý: " + pendingDirectory + Environment.NewLine +
+                    "Chi tiết: " + ex.Message,
+                    "Đồng bộ dữ liệu",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _hourlyProcessingInProgress, 0);
+            }
         }
 
         private void CaptureAndRotateSourceFile()
@@ -766,10 +773,6 @@ VALUES
         {
 
         }
-		public static void loadDat(string path)
-		{
-			LoadDat(path, false);
-		}
 		private static void LoadDat(string path, bool updateHistory)
 		{
 				List<Record_st> records = new List<Record_st>();
@@ -901,21 +904,6 @@ VALUES
 				});
 		}
 
-		private DateTime GetDateByFileName(string file_path)
-		{
-			string fileName = Path.GetFileName(file_path);
-			string[] words = fileName.Split('_');
-			return DateTime.Parse(words[4]+"-"+ words[3] + "-"+ words[2] + " "+ words[0] + ":"+ words[1]);
-		}
-		private string GetFileNameByFullDate(DateTime date)
-		{
-			return date.ToString("HH_mm_dd_MM_yyyy") + "_temp.bin";
-		}
-		private string GetFileNameByDate(DateTime date)
-		{
-			return date.ToString("dd_MM_yyyy") + "_temp.bin";
-		}
-
         private async void button1_Click(object sender, EventArgs e)
         {
 			string dataDirectory = GetDataDirectory();
@@ -1009,6 +997,7 @@ VALUES
         private void Form1_Load(object sender, EventArgs e)
         {
 			checkUpdate();
+            this.BeginInvoke(new Action(async () => await RunProcessingAsync()));
 		}
     }
 }

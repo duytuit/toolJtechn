@@ -16,6 +16,12 @@ namespace WindowsFormsApp5
     public partial class Conditional : Form
     {
         private static readonly string[] DefaultConditionOrder = { "loai_day", "tanshi", "gom", "soday" };
+        private const string ThresholdPassword = "1";
+        private bool thresholdInputsUnlocked;
+        private bool restoringThresholdValues;
+        private decimal previousMinimumOrderQuantity;
+        private decimal previousMinimumBundleQuantity;
+        private decimal previousMaximumBundleQuantity;
         internal static string ConfigurationDirectory
         {
             get { return AppDomain.CurrentDomain.BaseDirectory; }
@@ -36,6 +42,7 @@ namespace WindowsFormsApp5
         public Conditional()
         {
             InitializeComponent();
+            groupBox1.Text = "Thiết lập ngưỡng máy và quy tắc chia bó (Gợi ý mật khẩu: 1)";
             var clearCacheButton = new Button
             {
                 Text = "Clear wire shelf + part names",
@@ -59,18 +66,140 @@ namespace WindowsFormsApp5
             try
             {
                 var settings = LoadAutomaticSettings(ConfigurationDirectory);
+                numericUpDown1.Minimum = 0;
+                numericUpDown1.Maximum = int.MaxValue;
                 numericUpDown1.Value = settings.MinimumOrderQuantity;
-                maxOrderQuantityInput.Value = settings.MaximumOrderQuantity;
+                minimumBundleQuantityInput.Value = settings.MinimumBundleQuantity;
+                maxOrderQuantityInput.Value = settings.MaximumBundleQuantity;
                 phantach2nhom.Checked = settings.SplitIntoTwoGroups;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Không thể đọc ngưỡng máy tự động: " + ex.Message);
             }
-            numericUpDown1.ValueChanged += (s, e) => SaveAutomaticSettings();
-            maxOrderQuantityInput.ValueChanged += (s, e) => SaveAutomaticSettings();
+            UpdateBundleThresholdWarning();
+            SaveThresholdValueSnapshot();
+            numericUpDown1.ValueChanged += (s, e) =>
+            {
+                ThresholdInput_ValueChanged();
+            };
+            minimumBundleQuantityInput.ValueChanged += (s, e) =>
+            {
+                ThresholdInput_ValueChanged();
+            };
+            maxOrderQuantityInput.ValueChanged += (s, e) =>
+            {
+                ThresholdInput_ValueChanged();
+            };
             phantach2nhom.CheckedChanged += (s, e) => SaveAutomaticSettings();
             LoadMachineCutList();
+        }
+
+        private void ThresholdInput_ValueChanged()
+        {
+            if (restoringThresholdValues)
+                return;
+
+            if (!thresholdInputsUnlocked && !PromptForThresholdPassword())
+            {
+                restoringThresholdValues = true;
+                try
+                {
+                    numericUpDown1.Value = previousMinimumOrderQuantity;
+                    minimumBundleQuantityInput.Value = previousMinimumBundleQuantity;
+                    maxOrderQuantityInput.Value = previousMaximumBundleQuantity;
+                }
+                finally
+                {
+                    restoringThresholdValues = false;
+                }
+                return;
+            }
+
+            thresholdInputsUnlocked = true;
+            SaveThresholdValueSnapshot();
+            UpdateBundleThresholdWarning();
+            SaveAutomaticSettings();
+        }
+
+        private void SaveThresholdValueSnapshot()
+        {
+            previousMinimumOrderQuantity = numericUpDown1.Value;
+            previousMinimumBundleQuantity = minimumBundleQuantityInput.Value;
+            previousMaximumBundleQuantity = maxOrderQuantityInput.Value;
+        }
+
+        private bool PromptForThresholdPassword()
+        {
+            using (var dialog = new Form
+            {
+                Text = "Xác nhận mật khẩu",
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(280, 100),
+                MinimizeBox = false,
+                MaximizeBox = false,
+                ShowInTaskbar = false
+            })
+            using (var passwordInput = new TextBox
+            {
+                Location = new Point(12, 32),
+                Size = new Size(256, 23),
+                UseSystemPasswordChar = true
+            })
+            using (var prompt = new Label
+            {
+                AutoSize = true,
+                Location = new Point(12, 12),
+                Text = "Nhập mật khẩu để điều chỉnh ngưỡng:"
+            })
+            using (var acceptButton = new Button
+            {
+                DialogResult = DialogResult.OK,
+                Location = new Point(112, 66),
+                Size = new Size(75, 23),
+                Text = "Xác nhận"
+            })
+            using (var cancelButton = new Button
+            {
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(193, 66),
+                Size = new Size(75, 23),
+                Text = "Hủy"
+            })
+            {
+                dialog.Controls.Add(prompt);
+                dialog.Controls.Add(passwordInput);
+                dialog.Controls.Add(acceptButton);
+                dialog.Controls.Add(cancelButton);
+                dialog.AcceptButton = acceptButton;
+                dialog.CancelButton = cancelButton;
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return false;
+
+                if (string.Equals(passwordInput.Text, ThresholdPassword, StringComparison.Ordinal))
+                    return true;
+
+                MessageBox.Show(this, "Mật khẩu không đúng. Giá trị ngưỡng được giữ nguyên.",
+                    "Sai mật khẩu", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+        }
+
+        private void UpdateBundleThresholdWarning()
+        {
+            var belowMinimum = minimumBundleQuantityInput.Value < numericUpDown1.Value;
+            var belowMaximum = maxOrderQuantityInput.Value < numericUpDown1.Value;
+            var lowerSettings = new List<string>();
+            if (belowMinimum)
+                lowerSettings.Add("tối thiểu");
+            if (belowMaximum)
+                lowerSettings.Add("tối đa");
+
+            quantityThresholdWarningLabel.Text = lowerSettings.Count == 0
+                ? string.Empty
+                : "Cảnh báo: bó " + string.Join(" và ", lowerSettings) + " nhỏ hơn ngưỡng máy.";
+            quantityThresholdWarningLabel.Visible = lowerSettings.Count > 0;
         }
 
         private async void ClearCacheButton_Click(object sender, EventArgs e)
@@ -523,9 +652,10 @@ namespace WindowsFormsApp5
                     return;
                 }
 
-                richTextBox1.Text = string.Join(",", condition.loai_day ?? new List<string>());
-                richTextBox2.Text = string.Join(",", condition.tanshi ?? new List<string>());
-                richTextBox3.Text = string.Join(",", condition.gom ?? new List<string>());
+                var conditionLineBreak = "," + Environment.NewLine;
+                richTextBox1.Text = string.Join(conditionLineBreak, condition.loai_day ?? new List<string>());
+                richTextBox2.Text = string.Join(conditionLineBreak, condition.tanshi ?? new List<string>());
+                richTextBox3.Text = string.Join(conditionLineBreak, condition.gom ?? new List<string>());
                 richTextBox4.Text = string.Join(",", condition.soday ?? new List<string>());
                 conditionOrder.Clear();
                 conditionOrder.AddRange(condition.GetConditionOrder());
@@ -541,10 +671,21 @@ namespace WindowsFormsApp5
         {
             try
             {
+                var minimumOrderQuantity = decimal.ToInt32(numericUpDown1.Value);
+                var minimumBundleQuantity = decimal.ToInt32(minimumBundleQuantityInput.Value);
+                var maximumBundleQuantity = decimal.ToInt32(maxOrderQuantityInput.Value);
+                if (minimumOrderQuantity < 0)
+                    throw new InvalidDataException("Ngưỡng máy tự động không được nhỏ hơn 0.");
+                if (minimumBundleQuantity < 1)
+                    throw new InvalidDataException("Số lượng tối thiểu mỗi bó phải lớn hơn 0.");
+                if (maximumBundleQuantity < minimumBundleQuantity)
+                    throw new InvalidDataException("Số lượng tối đa mỗi bó không được nhỏ hơn số lượng tối thiểu.");
+
                 var settings = new AutomaticPrintSettings
                 {
-                    MinimumOrderQuantity = numericUpDown1.Value,
-                    MaximumOrderQuantity = decimal.ToInt32(maxOrderQuantityInput.Value),
+                    MinimumOrderQuantity = minimumOrderQuantity,
+                    MinimumBundleQuantity = minimumBundleQuantity,
+                    MaximumBundleQuantity = maximumBundleQuantity,
                     SplitIntoTwoGroups = phantach2nhom.Checked
                 };
                 File.WriteAllText(Path.Combine(ConfigurationDirectory, "AutoMachineSettings.json"),
@@ -562,8 +703,13 @@ namespace WindowsFormsApp5
             var settings = File.Exists(path)
                 ? JsonConvert.DeserializeObject<AutomaticPrintSettings>(File.ReadAllText(path))
                 : new AutomaticPrintSettings();
-            if (settings == null || settings.MinimumOrderQuantity < 0 || settings.MinimumOrderQuantity > int.MaxValue ||
-                settings.MaximumOrderQuantity < 1)
+            if (settings == null ||
+                settings.MinimumOrderQuantity < 0 ||
+                settings.MinimumBundleQuantity < 1 ||
+                settings.MinimumBundleQuantity != decimal.Truncate(settings.MinimumBundleQuantity) ||
+                settings.MaximumBundleQuantity < settings.MinimumBundleQuantity ||
+                settings.MaximumBundleQuantity != decimal.Truncate(settings.MaximumBundleQuantity) ||
+                settings.MaximumBundleQuantity > int.MaxValue)
                 throw new InvalidDataException("Cài đặt số lượng EDP không hợp lệ.");
             return settings;
         }
@@ -573,8 +719,18 @@ namespace WindowsFormsApp5
             [JsonProperty("min_order_quantity")]
             public decimal MinimumOrderQuantity { get; set; } = 7m;
 
+            [JsonProperty("min_bundle_quantity")]
+            public decimal MinimumBundleQuantity { get; set; } = 12m;
+
+            [JsonProperty("max_bundle_quantity")]
+            public decimal MaximumBundleQuantity { get; set; } = 50m;
+
             [JsonProperty("max_order_quantity")]
-            public int MaximumOrderQuantity { get; set; } = 50;
+            public decimal LegacyMaximumBundleQuantity
+            {
+                get { return MaximumBundleQuantity; }
+                set { MaximumBundleQuantity = value; }
+            }
 
             [JsonProperty("split_into_two_groups")]
             public bool SplitIntoTwoGroups { get; set; }

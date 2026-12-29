@@ -578,7 +578,9 @@ namespace WindowsFormsApp5
             var splitMode = splitIntoTwoGroups ?? _splitIntoTwoGroups ?? settings.SplitIntoTwoGroups;
             _splitIntoTwoGroups = splitMode;
             _printPages = BuildPrintPages(_labels, groups, settings.MinimumOrderQuantity, splitMode,
-                _groupByParentSelector.Checked, settings.MaximumOrderQuantity);
+                _groupByParentSelector.Checked,
+                decimal.ToInt32(settings.MinimumBundleQuantity),
+                decimal.ToInt32(settings.MaximumBundleQuantity));
             _defaultPrintPages = new List<EdpPrintPage>(_printPages);
             groupBox1.Text = splitMode
                 ? "Thống kê: Máy nhỏ " + _printPages.Where(page => page.GroupName == "Máy nhỏ").Sum(page => page.Labels.Count) +
@@ -591,11 +593,15 @@ namespace WindowsFormsApp5
         }
 
         private static List<EdpPrintPage> BuildPrintPages(List<EdpLabel> labels, List<Conditional.ConditionData> groups,
-            decimal automaticMinimumQuantity, bool splitIntoTwoGroups, bool groupByParent, int maximumOrderQuantity)
+            decimal automaticMinimumQuantity, bool splitIntoTwoGroups, bool groupByParent,
+            int minimumBundleQuantity, int maximumBundleQuantity)
         {
             var pages = new List<EdpPrintPage>();
             foreach (var label in labels)
+            {
                 label.MatchedCondition = string.Empty;
+                label.IsAutomatic = false;
+            }
 
             if (splitIntoTwoGroups)
             {
@@ -604,7 +610,10 @@ namespace WindowsFormsApp5
                     var categoryName = isAutomatic ? "Tự động" : "Máy nhỏ";
                     var categoryLabels = labels.Where(label =>
                         MeetsAutomaticQuantity(label, automaticMinimumQuantity) == isAutomatic).ToList();
-                    AddGroupPages(pages, categoryName, categoryLabels, maximumOrderQuantity);
+                    foreach (var label in categoryLabels)
+                        label.IsAutomatic = isAutomatic;
+                    AddGroupPages(pages, categoryName, categoryLabels,
+                        minimumBundleQuantity, maximumBundleQuantity);
                 }
             }
             else
@@ -621,7 +630,6 @@ namespace WindowsFormsApp5
                 // Try the other terminal only after the normal rules have run for every group.
                 foreach (var useUnpairedTerminal in new[] { false, true })
                 {
-                    // The day_# group is selected by its configured wire-number condition, regardless of quantity.
                     foreach (var group in orderedGroups)
                     {
                         var isHashWireGroup = string.Equals(group.ParentName, "day_#", StringComparison.OrdinalIgnoreCase);
@@ -641,6 +649,7 @@ namespace WindowsFormsApp5
                         foreach (var match in matched)
                         {
                             var label = match.Label;
+                            label.IsAutomatic = requiresMinimumQuantity;
                             label.MatchedCondition = group.GetMatchCategory(match.Priority);
                             if (requiresMinimumQuantity)
                                 label.MatchedCondition = "発注数 >= " + automaticMinimumQuantity.ToString(
@@ -673,7 +682,8 @@ namespace WindowsFormsApp5
                         if (!labelsByParent.TryGetValue(parentName, out parentLabels))
                             continue;
 
-                        AddGroupPagesByWireType(pages, parentName, parentLabels, maximumOrderQuantity, parentName);
+                        AddGroupPagesByWireType(pages, parentName, parentLabels,
+                            minimumBundleQuantity, maximumBundleQuantity, parentName);
                     }
                 }
                 else
@@ -685,13 +695,16 @@ namespace WindowsFormsApp5
                             continue;
 
                         if (group.GroupBySensyu)
-                            AddGroupPagesByWireType(pages, group.Name, machineLabels, maximumOrderQuantity, group.Name);
+                            AddGroupPagesByWireType(pages, group.Name, machineLabels,
+                                minimumBundleQuantity, maximumBundleQuantity, group.Name);
                         else
-                            AddGroupPages(pages, group.Name, machineLabels, maximumOrderQuantity);
+                            AddGroupPages(pages, group.Name, machineLabels,
+                                minimumBundleQuantity, maximumBundleQuantity);
                     }
                 }
 
-                AddGroupPagesByWireType(pages, "Chưa phân nhóm", remaining, maximumOrderQuantity);
+                AddGroupPagesByWireType(pages, "Chưa phân nhóm", remaining,
+                    minimumBundleQuantity, maximumBundleQuantity);
             }
             return pages;
         }
@@ -701,30 +714,53 @@ namespace WindowsFormsApp5
             return label.TryGetOrderQuantity(out var quantity) && quantity >= minimumQuantity;
         }
 
-        private static IEnumerable<EdpLabel> SplitOrderQuantity(EdpLabel label, int maximumOrderQuantity)
+        private static IEnumerable<EdpLabel> SplitOrderQuantity(EdpLabel label,
+            int minimumBundleQuantity, int maximumBundleQuantity)
         {
-            if (!label.TryGetOrderQuantity(out var quantity) || quantity <= maximumOrderQuantity)
+            if (!label.TryGetOrderQuantity(out var quantity) ||
+                quantity < 0 ||
+                quantity < minimumBundleQuantity ||
+                quantity <= maximumBundleQuantity)
             {
-                yield return label;
+                yield return label.CopyWithOrderQuantity(quantity);
                 yield break;
             }
 
-            while (quantity > 0)
+            var wholeQuantity = decimal.ToInt32(quantity);
+            if (quantity != wholeQuantity)
             {
-                var batchQuantity = Math.Min(quantity, maximumOrderQuantity);
-                yield return label.CopyWithOrderQuantity(batchQuantity);
-                quantity -= batchQuantity;
+                yield return label.CopyWithOrderQuantity(quantity);
+                yield break;
+            }
+
+            var bundleCount = (wholeQuantity + maximumBundleQuantity - 1) / maximumBundleQuantity;
+            bundleCount = Math.Max(1, bundleCount);
+
+            var bundleQuantity = wholeQuantity / bundleCount;
+            var remainder = wholeQuantity - bundleQuantity * bundleCount;
+
+            if (bundleCount > 1 && bundleQuantity < minimumBundleQuantity)
+            {
+                yield return label.CopyWithOrderQuantity(wholeQuantity);
+                yield break;
+            }
+
+            for (var index = 0; index < bundleCount; index++)
+            {
+                var quantityInBundle = bundleQuantity + (index < remainder ? 1 : 0);
+                yield return label.CopyWithOrderQuantity(quantityInBundle);
             }
         }
 
         private static void AddGroupPages(List<EdpPrintPage> pages, string groupName, List<EdpLabel> labels,
-            int maximumOrderQuantity, string printGroupName = null)
+            int minimumBundleQuantity, int maximumBundleQuantity, string printGroupName = null)
         {
             if (labels.Count == 0)
                 return;
 
             printGroupName = printGroupName ?? groupName;
-            var printLabels = labels.SelectMany(label => SplitOrderQuantity(label, maximumOrderQuantity)).ToList();
+            var printLabels = labels.SelectMany(label =>
+                SplitOrderQuantity(label, minimumBundleQuantity, maximumBundleQuantity)).ToList();
             if (!string.IsNullOrEmpty(groupName))
                 pages.Add(new EdpPrintPage
                 {
@@ -743,7 +779,7 @@ namespace WindowsFormsApp5
         }
 
         private static void AddGroupPagesByWireType(List<EdpPrintPage> pages, string groupName, List<EdpLabel> labels,
-            int maximumOrderQuantity, string printGroupName = null)
+            int minimumBundleQuantity, int maximumBundleQuantity, string printGroupName = null)
         {
             var orderedLabels = labels
                 .GroupBy(label => label.Get("SENSYU"), StringComparer.Ordinal)
@@ -754,7 +790,7 @@ namespace WindowsFormsApp5
                     .ThenBy(label => label.Get("TASCDA"), StringComparer.OrdinalIgnoreCase)
                     .ThenBy(label => label.Get("TASCDB"), StringComparer.OrdinalIgnoreCase))
                 .ToList();
-            AddGroupPages(pages, groupName, orderedLabels, maximumOrderQuantity, printGroupName);
+            AddGroupPages(pages, groupName, orderedLabels, minimumBundleQuantity, maximumBundleQuantity, printGroupName);
         }
 
         private static string GetWireShelfCode(DataRow component)
@@ -860,12 +896,16 @@ namespace WindowsFormsApp5
             componentNames.TryGetValue(GetDisplayCode(component, "TASCDB").Trim(), out terminalNameB);
             componentNames.TryGetValue(GetDisplayCode(component, "GUMCDA").Trim(), out sleeveNameA);
             componentNames.TryGetValue(GetDisplayCode(component, "GUMCDB").Trim(), out sleeveNameB);
-            var orderQuantity = request.Quantity?.ToString(CultureInfo.InvariantCulture) ?? GetQrValue(orderRow, "発注数");
+            var excelQuantityText = request.Quantity?.ToString(CultureInfo.InvariantCulture) ?? GetQrValue(orderRow, "発注数");
+            var actualQuantity = excelQuantityText;
+            var orderQuantity = CalculateOrderQuantity(excelQuantityText, GetValue(component, "SURYO"));
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["LotNumber"] = GetValue(orderRow, "製番"),
                 ["OrderSequence"] = GetValue(orderRow, "発注SEQ"),
                 ["OrderQuantity"] = orderQuantity,
+                ["SplitOrderQuantity"] = orderQuantity,
+                ["ActualQuantity"] = actualQuantity,
                 ["ProductCode"] = productCode,
                 ["QrContent"] = BuildQrContent(orderRow, component, productCode, orderQuantity),
                 ["ProductCodePrefix"] = string.IsNullOrEmpty(productCode) ? string.Empty : productCode.Substring(0, 1),
@@ -973,6 +1013,19 @@ namespace WindowsFormsApp5
                 : string.Empty;
         }
 
+        private static string CalculateOrderQuantity(string excelQuantityText, string suryoText)
+        {
+            decimal excelQuantity;
+            decimal suryo;
+            if (!decimal.TryParse(excelQuantityText, NumberStyles.Number, CultureInfo.InvariantCulture, out excelQuantity) ||
+                !decimal.TryParse(suryoText, NumberStyles.Number, CultureInfo.InvariantCulture, out suryo) ||
+                suryo < 0)
+                return excelQuantityText;
+
+            return (excelQuantity * suryo).ToString("0.################", CultureInfo.InvariantCulture);
+        }
+
+
         private async void btnExportExcel_Click(object sender, EventArgs e)
         {
             try
@@ -1018,7 +1071,10 @@ namespace WindowsFormsApp5
                 new[] { "発注SEQ", "OrderSequence" }, new[] { "Ký hiệu EDP", "EdpSymbol" },
                 new[] { "品番", "ProductCode" }, new[] { "線番 (soday)", "SENBAN" },
                 new[] { "Loại dây", "SENSYU" }, new[] { "Kệ dây", "ShelfWire" }, new[] { "Chiều dài", "SENTYO" },
-                new[] { "Số lượng (発注数)", "OrderQuantity" }, new[] { "束", "TABA" },
+                new[] { "Số lượng sau tách EDP", "SplitOrderQuantity" },
+                new[] { "SURYO (TDCJSIJI)", "SURYO" },
+                new[] { "Số lượng thực tế", "ActualQuantity" },
+                new[] { "束", "TABA" },
                 new[] { "Cos A", "TASCDA" }, new[] { "Cos B", "TASCDB" },
                 new[] { "Gôm A", "GUMCDA" }, new[] { "Gôm B", "GUMCDB" },
                 new[] { "G A", "JOINTGA" }, new[] { "G B", "JOINTGB" },
@@ -1823,6 +1879,7 @@ namespace WindowsFormsApp5
         {
             private readonly Dictionary<string, string> _values;
             public string MatchedCondition { get; set; }
+            public bool IsAutomatic { get; set; }
 
             public EdpLabel(Dictionary<string, string> values)
             {
@@ -1831,7 +1888,7 @@ namespace WindowsFormsApp5
 
             public EdpLabel CopyForPrintHistory()
             {
-                return new EdpLabel(_values) { MatchedCondition = MatchedCondition };
+                return new EdpLabel(_values) { MatchedCondition = MatchedCondition, IsAutomatic = IsAutomatic };
             }
 
             public bool TryGetOrderQuantity(out decimal quantity)
@@ -1841,17 +1898,26 @@ namespace WindowsFormsApp5
                     CultureInfo.InvariantCulture, out quantity);
             }
 
+            public bool TryGetActualQuantity(out decimal quantity)
+            {
+                return decimal.TryParse(Get("ActualQuantity"),
+                    NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out quantity);
+            }
+
             public EdpLabel CopyWithOrderQuantity(decimal quantity)
             {
-                var quantityText = quantity.ToString(CultureInfo.InvariantCulture);
+                var quantityText = quantity.ToString("0.################", CultureInfo.InvariantCulture);
                 var qrFields = Get("QrContent").Split(',');
                 qrFields[3] = quantityText;
                 var values = new Dictionary<string, string>(_values, _values.Comparer)
                 {
                     ["OrderQuantity"] = quantityText,
+                    ["SplitOrderQuantity"] = quantity.ToString("0.################", CultureInfo.InvariantCulture),
+                    ["ActualQuantity"] = Get("ActualQuantity"),
                     ["QrContent"] = string.Join(",", qrFields)
                 };
-                return new EdpLabel(values) { MatchedCondition = MatchedCondition };
+                return new EdpLabel(values) { MatchedCondition = MatchedCondition, IsAutomatic = IsAutomatic };
             }
 
             public string Get(string key)

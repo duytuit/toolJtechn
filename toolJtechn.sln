@@ -69,7 +69,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatDapNuAdam", "CatDapNuAda
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatDapPLC", "..\..\plc_den\01. Program\Cat_Dap_PLC\CatDapPLC\CatDapPLC.csproj", "{B0FC63D5-7E82-46FB-BDFA-B1F9F0F0B584}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "asyncDataSoltecV2", "asyncDataSoltecV2\asyncDataSoltecV2.csproj", "{DCC7D34F-DB27-45E9-83BC-A0248DBBDD33}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "asyncDataSoltecNew", "asyncDataSoltecV2\asyncDataSoltecNew.csproj", "{DCC7D34F-DB27-45E9-83BC-A0248DBBDD33}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

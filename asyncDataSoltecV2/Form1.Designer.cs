@@ -1,5 +1,5 @@
 ﻿
-namespace asyncDataSoltecV2
+namespace asyncDataSoltecNew
 {
     partial class Form1
     {

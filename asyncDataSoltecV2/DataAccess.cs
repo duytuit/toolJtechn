@@ -2,7 +2,7 @@
 using System.Data;
 using System.Data.SqlClient;
 
-namespace asyncDataSoltecV2
+namespace asyncDataSoltecNew
 {
     public class DataAccess
     {

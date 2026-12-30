@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace asyncDataSoltecV2
+namespace asyncDataSoltecNew
 {
     static class Program
     {

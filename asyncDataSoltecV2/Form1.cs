@@ -151,8 +151,7 @@ namespace asyncDataSoltecNew
                 {
                     ConvertBinToDat(file, datFile);
                     File.SetLastWriteTime(datFile, File.GetLastWriteTime(file));
-                    LoadDat(datFile, true);
-                    if (!UploadFileToServer(datFile))
+                    if (LoadDat(datFile, true) && !UploadFileToServer(datFile))
                         throw new IOException("Không thể tải file lên server: " + datFile);
                 }
                 finally
@@ -250,15 +249,21 @@ namespace asyncDataSoltecNew
                     File.Delete(temporaryPath);
             }
         }
-        private static void LoadDat(string path, bool updateHistory)
+        private static bool LoadDat(string path, bool updateHistory)
         {
             List<Record_st> records = new List<Record_st>();
             using (FileStream fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 byte[] a = new byte[897];
+                byte[] b = Encoding.UTF8.GetBytes("CFMLHEAD");
+                if (fileStream.Length < b.Length ||
+                    !ReadExactly(fileStream, a, b.Length) ||
+                    !IsMemcmp(ref a, ref b, b.Length))
+                    return false;
+
+                fileStream.Seek(0, SeekOrigin.Begin);
                 if (!ReadExactly(fileStream, a, 64))
                     throw new InvalidDataException("File không có header đầy đủ.");
-                byte[] b = Encoding.UTF8.GetBytes("CFMLHEAD");
                 if (!IsMemcmp(ref a, ref b, 8))
                     throw new InvalidDataException("Header file không hợp lệ.");
                 if (BitConverter.ToUInt16(a, 8) != 64)
@@ -379,6 +384,7 @@ namespace asyncDataSoltecNew
                     InsertRecord(connection, transaction, record, syncDate);
                 }
             });
+            return true;
         }
         private static void UpsertRecord(SqlConnection connection, SqlTransaction transaction, string tableName, Record_st record, DateTime syncDate)
         {

@@ -785,12 +785,52 @@ namespace WindowsFormsApp5
                 .GroupBy(label => label.Get("SENSYU"), StringComparer.Ordinal)
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
                 .SelectMany(group => group
-                    .OrderBy(label => label.Get("GUMCDA"), StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(label => label.Get("GUMCDB"), StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(label => label.Get("TASCDA"), StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(label => label.Get("TASCDB"), StringComparer.OrdinalIgnoreCase))
+                    .Select(label => new
+                    {
+                        Label = label,
+                        PairSortKey = GetWirePairSortKey(label)
+                    })
+                    .OrderBy(item => item.PairSortKey, StringComparer.OrdinalIgnoreCase)
+                    .Select(item => item.Label))
                 .ToList();
             AddGroupPages(pages, groupName, orderedLabels, minimumBundleQuantity, maximumBundleQuantity, printGroupName);
+        }
+
+        private static string GetWirePairSortKey(EdpLabel label)
+        {
+            var pairKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AddWirePairSortKey(pairKeys, label.Get("GUMCDA"), label.Get("TASCDA"));
+            AddWirePairSortKey(pairKeys, label.Get("GUMCDB"), label.Get("TASCDB"));
+
+            var orderedPairs = pairKeys
+                .OrderBy(pair => pair, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            return orderedPairs.Count == 0
+                ? string.Empty
+                : string.Join("\u001F", orderedPairs);
+        }
+
+        private static void AddWirePairSortKey(ISet<string> pairKeys, string sleeve, string terminal)
+        {
+            var normalizedSleeve = NormalizeWirePairCode(sleeve);
+            var normalizedTerminal = NormalizeWirePairCode(terminal);
+            if (normalizedSleeve.Length == 0 ||
+                normalizedTerminal.Length == 0 ||
+                string.Equals(normalizedSleeve, "J", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalizedTerminal, "J", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            pairKeys.Add(normalizedSleeve + "\u001E" + normalizedTerminal);
+        }
+
+        private static string NormalizeWirePairCode(string value)
+        {
+            var normalized = new string((value ?? string.Empty)
+                .Where(character => !char.IsWhiteSpace(character))
+                .Select(char.ToUpperInvariant)
+                .ToArray());
+            return string.Equals(normalized, "-", StringComparison.Ordinal) ? string.Empty : normalized;
         }
 
         private static string GetWireShelfCode(DataRow component)
@@ -1689,6 +1729,13 @@ namespace WindowsFormsApp5
                                 if (isJapaneseCaption || isEdpSymbol || isKawamukiValue ||
                                     isWutiValue || isTerminalValue)
                                     scale = Math.Min(scale, height / textSize.Height);
+                                if (string.Equals(placeholderKey, "SENSYU", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    const float minimumSensyuFontSizePoints = 19f;
+                                    var minimumFontSizeMillimeters =
+                                        minimumSensyuFontSizePoints * 25.4f / 72f;
+                                    scale = Math.Max(scale, minimumFontSizeMillimeters / font.Size);
+                                }
 
                                 if (scale < 1f)
                                 {

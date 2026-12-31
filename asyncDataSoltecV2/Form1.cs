@@ -612,6 +612,12 @@ VALUES
                 this.Hide();
             }
         }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            WindowState = FormWindowState.Minimized;
+            Hide();
+        }
         private void notifyIcon1_MouseDoubleClick(object sender, MouseEventArgs e)
         {
             this.Show();
